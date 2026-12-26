@@ -1,0 +1,616 @@
+package com.callguard.app
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Divider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
+
+private val BG = Color(0xFF0B1220)
+private val CARD = Color(0xFF151F32)
+private val GREEN = Color(0xFF34D399)
+private val AMBER = Color(0xFFFBBF24)
+private val MUTED = Color(0xFF94A3B8)
+
+class MainActivity : ComponentActivity() {
+
+    private var resumeTick by mutableIntStateOf(0)
+    private lateinit var requestPostNotifications: ActivityResultLauncher<String>
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ProtectionController.attach(this)
+        requestPostNotifications =
+            registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* handled by status refresh */ }
+
+        setContent {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = GREEN,
+                    onPrimary = Color(0xFF08251C),
+                    background = BG,
+                    surface = CARD,
+                    onSurface = Color(0xFFE2E8F0)
+                )
+            ) {
+                Surface(modifier = Modifier.fillMaxSize(), color = BG) {
+                    CallGuardScreen(
+                        resumeTick = resumeTick,
+                        onRefresh = { resumeTick++ },
+                        requestNotifications = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                requestPostNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumeTick++
+    }
+}
+
+private data class Status(
+    val hasPin: Boolean,
+    val pinLength: Int,
+    val listener: Boolean,
+    val overlay: Boolean,
+    val postNotif: Boolean,
+    val accessibility: Boolean,
+    val batteryIgnored: Boolean,
+    val autoEnabled: Boolean
+)
+
+private fun readStatus(ctx: Context): Status {
+    val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    return Status(
+        hasPin = Prefs.hasPin(ctx),
+        pinLength = Prefs.pinLength(ctx),
+        listener = CallNotificationListener.isEnabled(ctx),
+        overlay = Settings.canDrawOverlays(ctx),
+        postNotif = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED,
+        accessibility = CallAccessibilityService.isEnabled(ctx),
+        batteryIgnored = pm?.isIgnoringBatteryOptimizations(ctx.packageName) ?: true,
+        autoEnabled = Prefs.isAutoEnabled(ctx)
+    )
+}
+
+private fun openNotificationSettings(ctx: Context) {
+    safeStart(ctx, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+}
+
+private fun openOverlaySettings(ctx: Context) {
+    safeStart(
+        ctx,
+        Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:${ctx.packageName}")
+        )
+    )
+}
+
+private fun openBatterySettings(ctx: Context) {
+    safeStart(
+        ctx,
+        Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:${ctx.packageName}")
+        )
+    )
+}
+
+private fun openAccessibilitySettings(ctx: Context) {
+    safeStart(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+}
+
+private fun safeStart(ctx: Context, intent: Intent) {
+    try {
+        ctx.startActivity(intent)
+    } catch (_: Exception) {
+        Toast.makeText(ctx, "Could not open this settings page", Toast.LENGTH_SHORT).show()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CallGuardScreen(
+    resumeTick: Int,
+    onRefresh: () -> Unit,
+    requestNotifications: () -> Unit
+) {
+    val ctx = LocalContext.current
+    val s = remember(resumeTick) { readStatus(ctx) }
+
+    var verifyAction by remember { mutableStateOf<String?>(null) } // "disable" | "change_pin"
+    var showPinSetup by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Header
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Filled.Shield,
+                contentDescription = null,
+                tint = GREEN,
+                modifier = Modifier.size(38.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("CallGuard", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(
+                    "Auto touch protection for WhatsApp calls",
+                    fontSize = 13.sp,
+                    color = MUTED
+                )
+            }
+        }
+
+        if (!s.hasPin || showPinSetup) {
+            PinSetupCard(
+                isChange = s.hasPin,
+                onSaved = {
+                    showPinSetup = false
+                    onRefresh()
+                    Toast.makeText(ctx, "PIN saved", Toast.LENGTH_SHORT).show()
+                },
+                onCancel = if (s.hasPin) ({ showPinSetup = false }) else null
+            )
+        } else {
+            Text(
+                "SETUP CHECKLIST",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = MUTED,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+
+            PermissionRow(
+                icon = Icons.Filled.VpnKey,
+                title = "1. Set your secret PIN",
+                desc = "4–6 digits · required to unlock during a call",
+                ok = true,
+                button = "Change",
+                onClick = { verifyAction = "change_pin" }
+            )
+
+            PermissionRow(
+                icon = Icons.Filled.NotificationsActive,
+                title = "2. Notification access",
+                desc = "Detects incoming and ongoing WhatsApp calls automatically",
+                ok = s.listener,
+                button = if (s.listener) "Open" else "Enable",
+                onClick = { openNotificationSettings(ctx) }
+            )
+
+            PermissionRow(
+                icon = Icons.Filled.Layers,
+                title = "3. Draw over other apps",
+                desc = "Shows the invisible shield that blocks screen touches",
+                ok = s.overlay,
+                button = if (s.overlay) "Open" else "Enable",
+                onClick = { openOverlaySettings(ctx) }
+            )
+
+            PermissionRow(
+                icon = Icons.Filled.NotificationsActive,
+                title = "4. Notifications",
+                desc = "Keeps the protection service running reliably",
+                ok = s.postNotif,
+                button = if (s.postNotif) "Open" else "Allow",
+                onClick = {
+                    if (s.postNotif) {
+                        safeStart(ctx, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                        })
+                    } else {
+                        requestNotifications()
+                    }
+                }
+            )
+
+            PermissionRow(
+                icon = Icons.Filled.BatteryChargingFull,
+                title = "5. Ignore battery optimization",
+                desc = "Recommended so Android does not kill call detection",
+                ok = s.batteryIgnored,
+                button = if (s.batteryIgnored) "Open" else "Enable",
+                onClick = { openBatterySettings(ctx) }
+            )
+
+            PermissionRow(
+                icon = Icons.Filled.AccessibilityNew,
+                title = "6. Backup detector (optional)",
+                desc = "Extra reliability on aggressive ROMs + 3× Volume-Down unlock / re-lock shortcut",
+                ok = s.accessibility,
+                button = if (s.accessibility) "Open" else "Enable",
+                onClick = { openAccessibilitySettings(ctx) }
+            )
+
+            Card(colors = CardDefaults.cardColors(containerColor = CARD), shape = RoundedCornerShape(16.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.Lock, null, tint = GREEN, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Auto-protect on WhatsApp calls", fontWeight = FontWeight.SemiBold, color = Color.White)
+                        Text("Locks the screen the moment a call appears", fontSize = 12.sp, color = MUTED)
+                    }
+                    Switch(
+                        checked = s.autoEnabled,
+                        onCheckedChange = { desired ->
+                            if (desired) {
+                                Prefs.setAutoEnabled(ctx, true)
+                                onRefresh()
+                            } else {
+                                verifyAction = "disable"
+                            }
+                        }
+                    )
+                }
+            }
+
+            val missingRequired = !s.listener || !s.overlay || !s.postNotif
+            Card(colors = CardDefaults.cardColors(containerColor = CARD), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (missingRequired) Icons.Filled.WarningAmber else Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = if (missingRequired) AMBER else GREEN,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (missingRequired) "Setup incomplete" else "All required permissions granted",
+                            fontWeight = FontWeight.Bold,
+                            color = if (missingRequired) AMBER else GREEN
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "How to unlock during a call (secret, hidden):\n" +
+                            "• Press & hold with TWO fingers for 1 second anywhere, OR\n" +
+                            "• Tap the TOP-LEFT corner 5 times quickly, OR\n" +
+                            "• Press Volume Down 3 times quickly (if backup detector is on).\n" +
+                            "Then enter your PIN. Answering the call needs an unlock first.\n\n" +
+                            "To lock again during the SAME call (no PIN needed):\n" +
+                            "• Tap the TOP-LEFT corner 5 times quickly, OR\n" +
+                            "• 2-finger hold 1 second in the top-left corner, OR\n" +
+                            "• Press Volume Down 3 times quickly, OR\n" +
+                            "• Tap 'Re-lock now' in the CallGuard notification (no app needed), OR\n" +
+                            "• Use the 'Re-lock now' button below.",
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = Color(0xFFCBD5E1)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    val canRelock = remember(resumeTick) { ProtectionController.isCallActiveAndUnlocked() }
+                    if (canRelock) {
+                        OutlinedButton(
+                            onClick = {
+                                if (ProtectionController.relockCurrentCall(ctx)) {
+                                    Toast.makeText(
+                                        ctx,
+                                        "Touch protection re-locked for this call",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Filled.Lock, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Re-lock now (same call)")
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Button(
+                        onClick = {
+                            if (!s.overlay) {
+                                Toast.makeText(ctx, "Enable 'Draw over other apps' first", Toast.LENGTH_SHORT).show()
+                                openOverlaySettings(ctx)
+                            } else if (!ProtectionController.startTest(ctx)) {
+                                Toast.makeText(ctx, "Turn on Auto-protect first", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(
+                                    ctx,
+                                    "Touch lock ON for 15s · use secret gesture + PIN",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = GREEN, contentColor = Color(0xFF08251C))
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Test touch lock (15 seconds)")
+                    }
+                }
+            }
+
+            Card(colors = CardDefaults.cardColors(containerColor = CARD), shape = RoundedCornerShape(16.dp)) {
+                Row(Modifier.padding(14.dp)) {
+                    Icon(Icons.Filled.Info, null, tint = MUTED, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "Limitation: a regular Android app cannot block system-level buttons " +
+                            "(status bar, power button). It blocks all taps on the call screen and " +
+                            "over apps; your PIN is required for each new call.",
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = MUTED
+                    )
+                }
+            }
+        }
+    }
+
+    if (verifyAction != null) {
+        PinVerifyDialog(
+            onDismiss = { verifyAction = null },
+            onVerified = {
+                val action = verifyAction
+                verifyAction = null
+                when (action) {
+                    "disable" -> {
+                        Prefs.setAutoEnabled(ctx, false)
+                        onRefresh()
+                    }
+                    "change_pin" -> showPinSetup = true
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PermissionRow(
+    icon: ImageVector,
+    title: String,
+    desc: String,
+    ok: Boolean,
+    button: String,
+    onClick: () -> Unit
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = CARD), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, tint = if (ok) GREEN else AMBER, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(title, fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 15.sp)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (ok) "ON" else "NEEDED",
+                    color = if (ok) GREEN else AMBER,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(desc, fontSize = 12.sp, color = MUTED, lineHeight = 17.sp)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onClick,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(button, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinSetupCard(isChange: Boolean, onSaved: () -> Unit, onCancel: (() -> Unit)?) {
+    var pin by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Card(colors = CardDefaults.cardColors(containerColor = CARD), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(18.dp)) {
+            Text(
+                if (isChange) "Change your secret PIN" else "Step 1 · Create your secret PIN",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Choose 4–6 digits. You will need this PIN to unlock the screen " +
+                    "during a WhatsApp call. Do not share it with your child.",
+                fontSize = 13.sp,
+                color = MUTED,
+                lineHeight = 18.sp
+            )
+            Spacer(Modifier.height(14.dp))
+            OutlinedTextField(
+                value = pin,
+                onValueChange = { pin = it.filter(Char::isDigit).take(6); error = null },
+                label = { Text("New PIN (4–6 digits)") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = confirm,
+                onValueChange = { confirm = it.filter(Char::isDigit).take(6); error = null },
+                label = { Text("Confirm PIN") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (error != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(error!!, color = Color(0xFFFCA5A5), fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(14.dp))
+            val ctx = LocalContext.current
+            Button(
+                onClick = {
+                    error = when {
+                        pin.length !in 4..6 -> "PIN must be 4 to 6 digits"
+                        pin != confirm -> "PINs do not match"
+                        isWeakPin(pin) -> "Too easy to guess — avoid 1234, 0000 or repeated/sequential digits"
+                        else -> {
+                            Prefs.setPin(ctx, pin)
+                            onSaved()
+                            null
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = GREEN, contentColor = Color(0xFF08251C))
+            ) {
+                Text("Save PIN")
+            }
+            if (onCancel != null) {
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
+                    Text("Cancel")
+                }
+            }
+        }
+    }
+}
+
+private fun isWeakPin(pin: String): Boolean {
+    if (pin.all { it == pin.first() }) return true
+    val digits = pin.map { it - '0' }
+    val ascending = digits.zip(digits.drop(1)).all { (a, b) -> b == a + 1 }
+    val descending = digits.zip(digits.drop(1)).all { (a, b) -> b == a - 1 }
+    return ascending || descending
+}
+
+@Composable
+private fun PinVerifyDialog(onDismiss: () -> Unit, onVerified: () -> Unit) {
+    val ctx = LocalContext.current
+    var input by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val expectedLength = Prefs.pinLength(ctx)
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(colors = CardDefaults.cardColors(containerColor = CARD), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.padding(20.dp)) {
+                Text("Confirm your PIN", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Spacer(Modifier.height(6.dp))
+                Text("Enter your $expectedLength-digit PIN to continue", fontSize = 13.sp, color = MUTED)
+                Spacer(Modifier.height(14.dp))
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it.filter(Char::isDigit).take(6); error = null },
+                    label = { Text("PIN") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (error != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(error!!, color = Color(0xFFFCA5A5), fontSize = 13.sp)
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            if (Prefs.verifyPin(ctx, input)) onVerified()
+                            else error = "Wrong PIN"
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = GREEN, contentColor = Color(0xFF08251C))
+                    ) {
+                        Text("Confirm")
+                    }
+                }
+            }
+        }
+    }
+}
