@@ -15,6 +15,7 @@ object Prefs {
     private const val KEY_PIN_SALT = "pin_salt"
     private const val KEY_PIN_LENGTH = "pin_length"
     private const val KEY_AUTO_ENABLED = "auto_enabled"
+    private const val KEY_PIN_REQUIRED = "pin_required"
 
     private const val PBKDF2_ITERATIONS = 20_000
     private const val SALT_BYTES = 16
@@ -36,6 +37,7 @@ object Prefs {
             .putString(KEY_PIN_SALT, hex(salt))
             .putString(KEY_PIN_HASH, hex(hash))
             .putInt(KEY_PIN_LENGTH, pin.length)
+            .putBoolean(KEY_PIN_REQUIRED, true)
             .apply()
     }
 
@@ -65,6 +67,14 @@ object Prefs {
     }
 
     fun isAutoEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_AUTO_ENABLED, true)
+
+    /** True only when a PIN exists AND the user has left the PIN requirement ON. */
+    fun isPinRequired(ctx: Context): Boolean =
+        hasPin(ctx) && prefs(ctx).getBoolean(KEY_PIN_REQUIRED, true)
+
+    fun setPinRequired(ctx: Context, required: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_PIN_REQUIRED, required).apply()
+    }
 
     fun setAutoEnabled(ctx: Context, enabled: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_AUTO_ENABLED, enabled).apply()

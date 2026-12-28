@@ -7,8 +7,6 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.util.TypedValue
@@ -20,19 +18,19 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.DrawableCompat
 
 /**
- * Small floating lock icon shown ONLY while a call is active and the parent has
- * unlocked the screen. Tap the icon 3 times quickly to lock the call again.
- * No PIN is needed to lock; unlocking always needs the secret gesture + PIN.
+ * Floating lock icon shown while a WhatsApp call is active.
+ *
+ * Green ring = touches are not locked yet; single tap locks touches.
+ * Red ring  = touches are locked; single tap asks to unlock (PIN pad if PIN is ON).
  */
-class RelockHotspot(
+class CallLockIcon(
     context: Context,
-    private val onRelock: () -> Unit
+    val locked: Boolean,
+    private val onTap: () -> Unit
 ) : View(context) {
 
-    private val handler = Handler(Looper.getMainLooper())
-    private val taps = mutableListOf<Long>()
     private val circlePaint = Paint().apply { isAntiAlias = true }
-    private val dotPaint = Paint().apply { isAntiAlias = true }
+    private val ringPaint = Paint().apply { isAntiAlias = true; style = Paint.Style.STROKE }
     private val icon: Drawable? =
         ContextCompat.getDrawable(context, R.drawable.ic_stat_lock)?.mutate()?.also {
             DrawableCompat.setTint(it, Color.WHITE)
@@ -44,8 +42,8 @@ class RelockHotspot(
 
     init {
         isClickable = true
-        contentDescription = "Lock call"
-        alpha = 0.92f
+        contentDescription = if (locked) "Unlock touches" else "Lock touches"
+        alpha = 0.95f
     }
 
     private fun dp(value: Float): Float =
@@ -67,14 +65,14 @@ class RelockHotspot(
         val cy = height / 2f
         val radius = dp(25f)
 
-        // Dark circular badge with a thin light border.
-        circlePaint.color = Color.argb(150, 15, 23, 42)
+        // Dark circular badge.
+        circlePaint.color = Color.argb(170, 15, 23, 42)
         canvas.drawCircle(cx, cy, radius, circlePaint)
-        circlePaint.style = Paint.Style.STROKE
-        circlePaint.strokeWidth = dp(1.5f)
-        circlePaint.color = Color.argb(120, 255, 255, 255)
-        canvas.drawCircle(cx, cy, radius, circlePaint)
-        circlePaint.style = Paint.Style.FILL
+
+        // State ring: green = armed (tap to lock), red = locked (tap to unlock).
+        ringPaint.strokeWidth = dp(3.5f)
+        ringPaint.color = if (locked) Color.parseColor("#EF4444") else Color.parseColor("#34D399")
+        canvas.drawCircle(cx, cy, radius, ringPaint)
 
         icon?.let {
             val size = dp(22f).toInt()
@@ -82,17 +80,6 @@ class RelockHotspot(
             val top = (cy - size / 2f).toInt()
             it.setBounds(left, top, left + size, top + size)
             it.draw(canvas)
-        }
-
-        // Tap progress dots (3 taps to lock).
-        val active = taps.count { System.currentTimeMillis() - it <= TAP_WINDOW_MS }
-        val dotRadius = dp(2.5f)
-        val gap = dp(9f)
-        val startX = cx - gap
-        val y = height - dp(5f)
-        for (i in 0 until TAPS_NEEDED) {
-            dotPaint.color = if (i < active) Color.WHITE else Color.argb(90, 255, 255, 255)
-            canvas.drawCircle(startX + i * gap, y, dotRadius, dotPaint)
         }
     }
 
@@ -102,43 +89,26 @@ class RelockHotspot(
                 downX = event.x
                 downY = event.y
                 downAt = System.currentTimeMillis()
+                alpha = 0.7f
             }
 
             MotionEvent.ACTION_UP -> {
+                alpha = 0.95f
                 val now = System.currentTimeMillis()
-                if (now - downAt < 400L &&
-                    kotlin.math.hypot(event.x - downX, event.y - downY) < dp(16f)
+                if (now - downAt < 500L &&
+                    kotlin.math.hypot(event.x - downX, event.y - downY) < dp(20f)
                 ) {
-                    taps.removeAll { now - it > TAP_WINDOW_MS }
-                    taps.add(now)
-                    if (taps.size >= TAPS_NEEDED) {
-                        taps.clear()
-                        vibrate(45L)
-                        onRelock()
-                    } else {
-                        vibrate(15L)
-                    }
-                    invalidate()
-                    handler.removeCallbacksAndMessages(null)
-                    handler.postDelayed({ invalidate() }, TAP_WINDOW_MS)
+                    vibrate(30L)
+                    onTap()
                 }
             }
 
-            MotionEvent.ACTION_CANCEL -> invalidate()
+            MotionEvent.ACTION_CANCEL -> alpha = 0.95f
         }
         return true
     }
 
-    override fun onDetachedFromWindow() {
-        handler.removeCallbacksAndMessages(null)
-        taps.clear()
-        super.onDetachedFromWindow()
-    }
-
     companion object {
-        private const val TAPS_NEEDED = 3
-        private const val TAP_WINDOW_MS = 2_500L
-
         fun layoutParams(context: Context): WindowManager.LayoutParams {
             val density = context.resources.displayMetrics.density
             val size = (64f * density).toInt()

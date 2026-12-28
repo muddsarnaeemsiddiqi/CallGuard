@@ -41,7 +41,8 @@ import kotlin.math.hypot
 class TouchBlockOverlay(
     context: Context,
     val isTest: Boolean,
-    private val onUnlock: () -> Unit
+    private val onUnlock: () -> Unit,
+    private val onUnlockRequest: () -> Unit
 ) : FrameLayout(context) {
 
     private val handler = Handler(Looper.getMainLooper())
@@ -102,11 +103,22 @@ class TouchBlockOverlay(
             cornerTaps.add(now)
             if (cornerTaps.size >= 5) {
                 cornerTaps.clear()
-                showPinPad()
+                requestUnlock()
             }
         } else {
             cornerTaps.clear()
         }
+    }
+
+    /**
+     * Hidden gestures never open the PIN pad directly. They ask the controller to
+     * unlock: the controller shows the PIN pad when the PIN is ON, or unlocks directly
+     * when the PIN is OFF.
+     */
+    private fun requestUnlock() {
+        cancelTwoFingerHold()
+        cornerTaps.clear()
+        if (mode == MODE_LOCKED) onUnlockRequest()
     }
 
     private fun showPinPad() {
@@ -180,7 +192,7 @@ class TouchBlockOverlay(
                         twoFingerStartY = (event.getY(0) + event.getY(1)) / 2f
                         twoFingerRunnable = Runnable {
                             twoFingerRunnable = null
-                            showPinPad()
+                            requestUnlock()
                         }.also { handler.postDelayed(it, 1_000L) }
                     }
                 }

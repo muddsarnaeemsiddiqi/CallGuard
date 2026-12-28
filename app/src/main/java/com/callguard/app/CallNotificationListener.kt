@@ -12,15 +12,30 @@ import android.util.Log
  * Detects ONLY an actually running (connected) WhatsApp audio/video call.
  *
  * Opening WhatsApp, old missed-call / call-log notifications and incoming ringing
- * notifications never lock the screen. A call must be freshly posted and confirmed
- * as an ongoing call (ongoing/foreground-service flag + call category/channel +
- * "End call"/"Mute"/"Speaker"/duration evidence, with no missed/ended wording).
+ * notifications never show the lock icon. A call must be confirmed as an ongoing call
+ * (ongoing/foreground-service flag + call category/channel + "End call"/"Mute"/"Speaker"/
+ * duration evidence, with no missed/ended wording).
  */
 class CallNotificationListener : NotificationListenerService() {
 
     companion object {
         private const val TAG = "CallGuardDetect"
         private val WHATSAPP_PACKAGES = setOf("com.whatsapp", "com.whatsapp.w4b")
+
+        @Volatile
+        private var connected = false
+
+        /** Asks Android to re-bind the listener if it dropped and never came back. */
+        fun requestRebindIfNeeded(ctx: Context) {
+            if (connected) return
+            if (!isEnabled(ctx)) return
+            try {
+                requestRebind(ComponentName(ctx, CallNotificationListener::class.java))
+                Log.d(TAG, "Requested notification listener re-bind")
+            } catch (_: Exception) {
+                // Ignore; the next attach will try again.
+            }
+        }
 
         private val NEGATIVE = Regex(
             "(?i)\\b(missed|ended|declined|rejected|canceled|cancelled|" +
@@ -99,16 +114,14 @@ class CallNotificationListener : NotificationListenerService() {
         }
     }
 
-    /** Only notifications confirmed fresh & ongoing may ever arm the touch shield. */
+    /** Only notifications confirmed as ongoing may ever arm the lock icon. */
     private val confirmedCallKeys = mutableSetOf<String>()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        val now = System.currentTimeMillis()
+        connected = true
         val initial = try {
-            activeNotifications.filter {
-                isOngoingCallNotification(it) && now - it.postTime <= 30_000L
-            }.map { it.key }.toSet()
+            activeNotifications.filter { isOngoingCallNotification(it) }.map { it.key }.toSet()
         } catch (_: Exception) {
             emptySet()
         }
@@ -119,37 +132,39 @@ class CallNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        connected = false
         confirmedCallKeys.clear()
         ProtectionController.syncCallKeys(this, emptySet())
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         super.onNotificationPosted(sbn)
-        val now = System.currentTimeMillis()
-        if (isOngoingCallNotification(sbn) && now - sbn.postTime <= 10_000L) {
-            confirmedCallKeys.add(sbn.key)
+        // Ignore every non-WhatsApp notification: it can not change call state.
+        if (sbn.packageName !in WHATSAPP_PACKAGES) return
+        if (isOngoingCallNotification(sbn)) {
+            val added = confirmedCallKeys.add(sbn.key)
             Log.d(
                 TAG,
                 "Confirmed ongoing call: key=${sbn.key} channel=${sbn.notification.channelId} " +
                     "category=${sbn.notification.category} flags=${sbn.notification.flags}"
             )
+            if (added) pushState()
         }
-        pushState()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         super.onNotificationRemoved(sbn)
-        confirmedCallKeys.remove(sbn.key)
-        pushState()
+        if (sbn.packageName !in WHATSAPP_PACKAGES) return
+        if (confirmedCallKeys.remove(sbn.key)) pushState()
     }
 
     private fun pushState() {
         val activeKeys = try {
             activeNotifications.map { it.key }.toSet()
         } catch (_: Exception) {
-            emptySet()
+            null
         }
-        confirmedCallKeys.retainAll(activeKeys)
+        if (activeKeys != null) confirmedCallKeys.retainAll(activeKeys)
         ProtectionController.syncCallKeys(this, confirmedCallKeys.toSet())
     }
 }

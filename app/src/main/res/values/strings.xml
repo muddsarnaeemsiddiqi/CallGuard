@@ -4,9 +4,15 @@
     <string name="channel_name">Call protection</string>
     <string name="channel_description">Background notification while automatic touch protection is active</string>
     <string name="protection_notification_title">CallGuard: Touch protection</string>
-    <string name="protection_notification_text">Screen touches are blocked during WhatsApp calls</string>
-    <string name="protection_unlocked_notification_text">Unlocked for this call · tap the lock icon 3× or use Re-lock now</string>
-    <string name="protection_relock_action">Re-lock now</string>
+    <string name="protection_notification_text">Ready · a lock icon appears when a WhatsApp call starts</string>
+    <string name="protection_title_armed">CallGuard: WhatsApp call active</string>
+    <string name="protection_armed_text">Tap the green lock icon to lock screen touches</string>
+    <string name="protection_title_locked">CallGuard: Touches locked</string>
+    <string name="protection_locked_text">Tap the red lock icon to unlock</string>
+    <string name="protection_title_test">CallGuard: Test mode</string>
+    <string name="protection_test_text">Tap the green lock icon to lock · test ends in 15 s</string>
+    <string name="protection_lock_action">Lock now</string>
+    <string name="protection_unlock_action">Unlock</string>
     <string name="permission_notification_title">CallGuard needs overlay permission</string>
     <string name="permission_notification_text">Tap to open setup and enable Draw over other apps</string>
 </resources>

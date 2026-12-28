@@ -5,26 +5,33 @@ import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 
 /**
- * Single coordinator for call detection and the touch-blocking overlay.
+ * Single coordinator for call detection, the floating lock icon and the touch-blocking overlay.
+ *
+ * Flow: a WhatsApp call starts -> the service shows a floating green lock icon and touches
+ * are NOT blocked. Tapping the icon locks touches (icon turns red and stays on top of the
+ * overlay). Tapping the red icon unlocks: PIN pad if the PIN is ON, otherwise direct unlock.
  *
  * Call detection authority: WhatsApp call notifications (NotificationListenerService).
- * Optional AccessibilityService can additionally start protection on OEMs that suppress
- * notifications, but never ends it on its own.
+ * Optional AccessibilityService is a backup detector.
  */
 object ProtectionController {
     interface Sink {
+        fun showIcon(locked: Boolean, isTest: Boolean)
+        fun hideIcon()
         fun showOverlay(isTest: Boolean)
         fun hideOverlay()
-        fun setUnlocked(unlocked: Boolean)
         fun showUnlockPad()
         fun stopProtectionService()
     }
 
+    private const val TAG = "CallGuardDetect"
     private const val END_DEBOUNCE_MS = 2_500L
     private const val CONFIRM_CALL_MS = 350L
     private const val TEST_DURATION_MS = 15_000L
+    private const val ACCESSIBILITY_TIMEOUT_MS = 60_000L
 
     private val handler = Handler(Looper.getMainLooper())
     private var appContext: Context? = null
@@ -32,34 +39,37 @@ object ProtectionController {
 
     private val activeCallKeys = LinkedHashSet<String>()
     private var accessibilityCallActive = false
-    private var unlocked = false
+    private var locked = false
     private var testMode = false
     private var lastSignalAt = 0L
 
     private var endRunnable: Runnable? = null
     private var testRunnable: Runnable? = null
     private var confirmRunnable: Runnable? = null
+    private var accessibilityTimeoutRunnable: Runnable? = null
 
     fun attach(ctx: Context) {
         appContext = ctx.applicationContext
+        CallNotificationListener.requestRebindIfNeeded(ctx.applicationContext)
     }
 
     private fun canProtect(): Boolean {
         val ctx = appContext ?: return false
-        return Prefs.hasPin(ctx) && Prefs.isAutoEnabled(ctx)
+        return Prefs.isAutoEnabled(ctx)
     }
+
+    private fun isCallActiveInternal(): Boolean =
+        activeCallKeys.isNotEmpty() || accessibilityCallActive
 
     fun register(sink: Sink) {
         this.sink = sink
         val ctx = appContext
         if (testMode) {
-            sink.showOverlay(true)
-        } else if (ctx != null && canProtect() &&
-            (activeCallKeys.isNotEmpty() || accessibilityCallActive) && !unlocked
-        ) {
-            sink.showOverlay(false)
-        } else {
-            sink.setUnlocked(unlocked)
+            if (locked) sink.showOverlay(true)
+            sink.showIcon(locked, true)
+        } else if (ctx != null && canProtect() && isCallActiveInternal()) {
+            if (locked) sink.showOverlay(false)
+            sink.showIcon(locked, false)
         }
     }
 
@@ -72,9 +82,8 @@ object ProtectionController {
         attach(ctx)
         if (testMode) return
         if (!canProtect()) {
-            activeCallKeys.clear()
-            accessibilityCallActive = false
-            cancelEnd()
+            resetAll()
+            sink?.hideIcon()
             sink?.hideOverlay()
             sink?.stopProtectionService()
             return
@@ -83,35 +92,27 @@ object ProtectionController {
         if (keys.isNotEmpty()) {
             cancelEnd()
             lastSignalAt = System.currentTimeMillis()
-            if (activeCallKeys.isEmpty() && !accessibilityCallActive) {
-                unlocked = false
-            }
+            if (!isCallActiveInternal()) locked = false
             activeCallKeys.clear()
             activeCallKeys.addAll(keys)
             ensureService(ctx)
-            if (unlocked) {
-                cancelConfirm()
-                sink?.setUnlocked(true)
-            } else {
-                confirmCallBeforeLocking()
-            }
-        } else if (activeCallKeys.isNotEmpty() || accessibilityCallActive) {
+            if (!locked) confirmCallBeforeLocking()
+        } else if (isCallActiveInternal()) {
             cancelConfirm()
             activeCallKeys.clear()
             accessibilityCallActive = false
+            cancelAccessibilityTimeout()
             scheduleEnd(ctx)
         }
     }
 
-    /** Short confirmation window so a transient/leftover notification can never lock the screen. */
+    /** Short confirmation window so a transient/leftover notification never shows the icon. */
     private fun confirmCallBeforeLocking() {
         cancelConfirm()
         val runnable = Runnable {
             confirmRunnable = null
-            if (!testMode && !unlocked &&
-                (activeCallKeys.isNotEmpty() || accessibilityCallActive)
-            ) {
-                sink?.showOverlay(false)
+            if (!testMode && !locked && isCallActiveInternal()) {
+                sink?.showIcon(false, false)
             }
         }
         confirmRunnable = runnable
@@ -129,12 +130,13 @@ object ProtectionController {
         if (testMode || !canProtect()) return
         cancelEnd()
         lastSignalAt = System.currentTimeMillis()
+        scheduleAccessibilityTimeout()
         if (!accessibilityCallActive) {
             accessibilityCallActive = true
-            if (activeCallKeys.isEmpty()) unlocked = false
+            if (activeCallKeys.isEmpty()) locked = false
             ensureService(ctx)
-            if (!unlocked) {
-                android.util.Log.d("CallGuardDetect", "Ongoing call signal from accessibility")
+            if (!locked) {
+                Log.d(TAG, "Ongoing call signal from accessibility")
                 confirmCallBeforeLocking()
             }
         }
@@ -145,51 +147,122 @@ object ProtectionController {
         if (testMode || !canProtect()) return
         if (activeCallKeys.isEmpty() && accessibilityCallActive) {
             accessibilityCallActive = false
+            cancelAccessibilityTimeout()
             scheduleEnd(ctx)
         }
     }
 
-    /** Parent entered the correct PIN: unlock only the current call episode. */
+    /**
+     * No accessibility signal for 60 s while no WhatsApp notification backs the call:
+     * treat the call as ended so the overlay can never stay stuck on screen.
+     */
+    private fun scheduleAccessibilityTimeout() {
+        cancelAccessibilityTimeout()
+        val runnable = Runnable {
+            accessibilityTimeoutRunnable = null
+            val ctx = appContext ?: return@Runnable
+            if (testMode || !accessibilityCallActive || activeCallKeys.isNotEmpty()) return@Runnable
+            if (System.currentTimeMillis() - lastSignalAt >= ACCESSIBILITY_TIMEOUT_MS - 500L) {
+                Log.d(TAG, "Accessibility call signal timed out")
+                accessibilityCallActive = false
+                scheduleEnd(ctx)
+            }
+        }
+        accessibilityTimeoutRunnable = runnable
+        handler.postDelayed(runnable, ACCESSIBILITY_TIMEOUT_MS)
+    }
+
+    private fun cancelAccessibilityTimeout() {
+        accessibilityTimeoutRunnable?.let { handler.removeCallbacks(it) }
+        accessibilityTimeoutRunnable = null
+    }
+
+    /** Single tap on the floating icon: lock when armed, unlock when locked. */
+    fun onLockIconTap(ctx: Context) {
+        attach(ctx)
+        if (testMode) {
+            if (locked) requestUnlock(ctx) else lockNow(ctx)
+            return
+        }
+        if (!canProtect() || !isCallActiveInternal()) return
+        if (locked) requestUnlock(ctx) else lockNow(ctx)
+    }
+
+    /** Turn the touch shield ON for the current call (or test). No PIN needed to lock. */
+    fun lockNow(ctx: Context): Boolean {
+        attach(ctx)
+        if (testMode) {
+            if (!locked) {
+                locked = true
+                sink?.showOverlay(true)
+                sink?.showIcon(true, true)
+            }
+            return true
+        }
+        if (!canProtect() || !isCallActiveInternal()) return false
+        if (locked) return true
+        locked = true
+        cancelConfirm()
+        cancelEnd()
+        ensureService(ctx)
+        sink?.showOverlay(false)
+        sink?.showIcon(true, false)
+        Log.d(TAG, "Locked current call")
+        return true
+    }
+
+    /** Called when the red icon (or an unlock action) is tapped. */
+    fun requestUnlock(ctx: Context) {
+        attach(ctx)
+        if (!locked) return
+        if (Prefs.isPinRequired(ctx)) {
+            sink?.showUnlockPad()
+        } else {
+            unlockNow()
+        }
+    }
+
+    /** Parent entered the correct PIN: unlock (or end the test). */
     fun onCorrectPin() {
         if (testMode) {
             finishTest()
             return
         }
-        unlocked = true
+        unlockNow()
+    }
+
+    private fun unlockNow() {
+        if (testMode) {
+            finishTest()
+            return
+        }
+        if (!locked) return
+        locked = false
         sink?.hideOverlay()
-        sink?.setUnlocked(true)
+        if (isCallActiveInternal()) {
+            sink?.showIcon(false, false)
+        } else {
+            sink?.hideIcon()
+            sink?.stopProtectionService()
+        }
+        Log.d(TAG, "Unlocked call")
     }
 
-    fun isCallActiveAndUnlocked(): Boolean =
-        !testMode && unlocked && (activeCallKeys.isNotEmpty() || accessibilityCallActive)
+    fun isCallActive(): Boolean = !testMode && isCallActiveInternal()
 
-    /**
-     * Re-arm the touch shield for the rest of the SAME call, without asking for a PIN.
-     * Locking is always allowed; only unlocking needs the secret gesture + PIN.
-     */
-    fun relockCurrentCall(ctx: Context): Boolean {
-        attach(ctx)
-        if (!isCallActiveAndUnlocked()) return false
-        unlocked = false
-        cancelEnd()
-        cancelConfirm()
-        ensureService(ctx)
-        sink?.setUnlocked(false)
-        sink?.showOverlay(false)
-        android.util.Log.d("CallGuardDetect", "Re-locked current call")
-        return true
-    }
+    fun isLocked(): Boolean = locked
 
     fun startTest(ctx: Context): Boolean {
         attach(ctx)
         if (!canProtect()) return false
         testMode = true
-        unlocked = false
+        locked = false
         cancelEnd()
         cancelConfirm()
+        cancelAccessibilityTimeout()
         testRunnable?.let { handler.removeCallbacks(it) }
         ensureService(ctx)
-        sink?.showOverlay(true)
+        sink?.showIcon(false, true)
         val timer = Runnable { finishTest() }
         testRunnable = timer
         handler.postDelayed(timer, TEST_DURATION_MS)
@@ -199,21 +272,32 @@ object ProtectionController {
     fun finishTest() {
         if (!testMode) return
         testMode = false
+        locked = false
         testRunnable?.let { handler.removeCallbacks(it) }
         testRunnable = null
         sink?.hideOverlay()
-        sink?.stopProtectionService()
-    }
-
-    /** Called by the optional accessibility service on a 3x Volume-Down press. */
-    fun requestUnlockPad() {
-        if (isOverlayExpected()) sink?.showUnlockPad()
+        if (isCallActiveInternal() && canProtect()) {
+            cancelConfirm()
+            confirmCallBeforeLocking()
+        } else {
+            sink?.hideIcon()
+            sink?.stopProtectionService()
+        }
     }
 
     fun isTestActive(): Boolean = testMode
 
-    fun isOverlayExpected(): Boolean =
-        testMode || (!unlocked && (activeCallKeys.isNotEmpty() || accessibilityCallActive))
+    private fun resetAll() {
+        activeCallKeys.clear()
+        accessibilityCallActive = false
+        locked = false
+        cancelEnd()
+        cancelConfirm()
+        cancelAccessibilityTimeout()
+        testRunnable?.let { handler.removeCallbacks(it) }
+        testRunnable = null
+        testMode = false
+    }
 
     private fun ensureService(ctx: Context) {
         val intent = Intent(ctx, ProtectionService::class.java).apply {
@@ -227,16 +311,27 @@ object ProtectionController {
     }
 
     private fun scheduleEnd(ctx: Context) {
-        cancelEnd()
+        if (endRunnable != null) return // Already scheduled; do not push the end out again.
         cancelConfirm()
-        val runnable = Runnable {
-            endRunnable = null
-            if (testMode) return@Runnable
-            if (System.currentTimeMillis() - lastSignalAt >= END_DEBOUNCE_MS - 100L &&
-                activeCallKeys.isEmpty() && !accessibilityCallActive
-            ) {
-                unlocked = false
+        val runnable = object : Runnable {
+            override fun run() {
+                if (testMode) {
+                    endRunnable = null
+                    return
+                }
+                if (isCallActiveInternal()) {
+                    endRunnable = null
+                    return
+                }
+                val remaining = END_DEBOUNCE_MS - (System.currentTimeMillis() - lastSignalAt)
+                if (remaining > 0L) {
+                    handler.postDelayed(this, remaining)
+                    return
+                }
+                endRunnable = null
+                locked = false
                 sink?.hideOverlay()
+                sink?.hideIcon()
                 sink?.stopProtectionService()
             }
         }

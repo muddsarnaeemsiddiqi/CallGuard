@@ -12,6 +12,7 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
@@ -22,7 +23,9 @@ class ProtectionService : Service(), ProtectionController.Sink {
     companion object {
         const val ACTION_START = "com.callguard.app.ACTION_START"
         const val ACTION_STOP = "com.callguard.app.ACTION_STOP"
-        const val ACTION_RELOCK = "com.callguard.app.ACTION_RELOCK"
+        const val ACTION_LOCK = "com.callguard.app.ACTION_LOCK"
+        const val ACTION_UNLOCK = "com.callguard.app.ACTION_UNLOCK"
+        private const val TAG = "CallGuardDetect"
         private const val CHANNEL_ID = "callguard_protection"
         private const val FOREGROUND_ID = 1001
         private const val PERMISSION_ALERT_ID = 1002
@@ -41,8 +44,11 @@ class ProtectionService : Service(), ProtectionController.Sink {
 
     private lateinit var windowManager: WindowManager
     private var overlay: TouchBlockOverlay? = null
-    private var relockHotspot: RelockHotspot? = null
-    private var unlocked = false
+    private var lockIcon: CallLockIcon? = null
+    private var iconShown = false
+    private var iconLocked = false
+    private var iconTest = false
+    private var stopping = false
 
     override fun onCreate() {
         super.onCreate()
@@ -57,13 +63,19 @@ class ProtectionService : Service(), ProtectionController.Sink {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ProtectionController.attach(this)
-        if (intent?.action == ACTION_STOP) {
-            stopSelfCompat()
-            return START_NOT_STICKY
-        }
-        if (intent?.action == ACTION_RELOCK) {
-            ProtectionController.relockCurrentCall(this)
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSelfCompat()
+                return START_NOT_STICKY
+            }
+            ACTION_LOCK -> {
+                ProtectionController.lockNow(this)
+                return START_NOT_STICKY
+            }
+            ACTION_UNLOCK -> {
+                ProtectionController.requestUnlock(this)
+                return START_NOT_STICKY
+            }
         }
         // startForegroundService() may be called repeatedly while the service is running.
         // Re-registering is idempotent and lets the controller apply current state.
@@ -72,10 +84,61 @@ class ProtectionService : Service(), ProtectionController.Sink {
     }
 
     override fun onDestroy() {
+        stopping = true
         ProtectionController.unregister(this)
-        hideOverlay()
+        removeOverlayView()
+        removeIconView()
         stopForegroundCompat()
         super.onDestroy()
+    }
+
+    override fun showIcon(locked: Boolean, isTest: Boolean) {
+        if (!Settings.canDrawOverlays(this)) {
+            showPermissionAlert()
+            return
+        }
+        getSystemService(NotificationManager::class.java)?.cancel(PERMISSION_ALERT_ID)
+        if (iconShown && iconLocked == locked && iconTest == isTest) {
+            refreshNotification()
+            return
+        }
+        removeIconView()
+        addIconView(locked, isTest)
+        refreshNotification()
+    }
+
+    private fun addIconView(locked: Boolean, isTest: Boolean) {
+        val view = CallLockIcon(this, locked) {
+            ProtectionController.onLockIconTap(this)
+        }
+        try {
+            windowManager.addView(view, CallLockIcon.layoutParams(this))
+            lockIcon = view
+            iconShown = true
+            iconLocked = locked
+            iconTest = isTest
+            Log.d(TAG, "Lock icon ON (locked=$locked, test=$isTest)")
+        } catch (_: Exception) {
+            iconShown = false
+            showPermissionAlert()
+        }
+    }
+
+    override fun hideIcon() {
+        removeIconView()
+        refreshNotification()
+    }
+
+    private fun removeIconView() {
+        iconShown = false
+        lockIcon?.let { view ->
+            try {
+                windowManager.removeViewImmediate(view)
+            } catch (_: Exception) {
+                // Already detached.
+            }
+            lockIcon = null
+        }
     }
 
     override fun showOverlay(isTest: Boolean) {
@@ -84,14 +147,16 @@ class ProtectionService : Service(), ProtectionController.Sink {
             return
         }
         getSystemService(NotificationManager::class.java)?.cancel(PERMISSION_ALERT_ID)
-        hideRelockHotspot()
         overlay?.let { existing ->
             if (existing.isTest == isTest) return
-            hideOverlay()
+            removeOverlayView()
         }
-        val view = TouchBlockOverlay(this, isTest) {
-            ProtectionController.onCorrectPin()
-        }
+        val view = TouchBlockOverlay(
+            this,
+            isTest,
+            onUnlock = { ProtectionController.onCorrectPin() },
+            onUnlockRequest = { ProtectionController.requestUnlock(this) }
+        )
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -107,14 +172,25 @@ class ProtectionService : Service(), ProtectionController.Sink {
         try {
             windowManager.addView(view, lp)
             overlay = view
-            android.util.Log.d("CallGuardDetect", "Touch shield ON (test=$isTest)")
+            Log.d(TAG, "Touch shield ON (test=$isTest)")
         } catch (_: Exception) {
             showPermissionAlert()
+            return
         }
+        // The overlay was added after the icon, so re-add the icon to keep it on top.
+        if (iconShown) {
+            removeIconView()
+            addIconView(iconLocked, iconTest)
+        }
+        refreshNotification()
     }
 
     override fun hideOverlay() {
-        hideRelockHotspot()
+        removeOverlayView()
+        refreshNotification()
+    }
+
+    private fun removeOverlayView() {
         overlay?.let { view ->
             try {
                 windowManager.removeViewImmediate(view)
@@ -123,46 +199,6 @@ class ProtectionService : Service(), ProtectionController.Sink {
             }
             overlay = null
         }
-    }
-
-    private fun showRelockHotspot() {
-        if (relockHotspot != null || !Settings.canDrawOverlays(this)) return
-        val view = RelockHotspot(this) {
-            ProtectionController.relockCurrentCall(this)
-        }
-        try {
-            windowManager.addView(view, RelockHotspot.layoutParams(this))
-            relockHotspot = view
-            android.util.Log.d("CallGuardDetect", "Unlocked hotspot ON")
-        } catch (_: Exception) {
-            // Overlay permission revoked; next lock attempt will show the alert.
-        }
-    }
-
-    private fun hideRelockHotspot() {
-        relockHotspot?.let { view ->
-            try {
-                windowManager.removeViewImmediate(view)
-            } catch (_: Exception) {
-                // Already detached.
-            }
-            relockHotspot = null
-        }
-    }
-
-    override fun setUnlocked(unlocked: Boolean) {
-        if (this.unlocked == unlocked) {
-            if (unlocked) showRelockHotspot()
-            return
-        }
-        this.unlocked = unlocked
-        if (unlocked) {
-            hideOverlay()
-            showRelockHotspot()
-        } else {
-            hideRelockHotspot()
-        }
-        startForegroundCompat(buildNotification())
     }
 
     override fun showUnlockPad() {
@@ -175,9 +211,16 @@ class ProtectionService : Service(), ProtectionController.Sink {
     }
 
     private fun stopSelfCompat() {
-        hideOverlay()
+        stopping = true
+        removeOverlayView()
+        removeIconView()
         stopForegroundCompat()
         stopSelf()
+    }
+
+    private fun refreshNotification() {
+        if (stopping) return
+        startForegroundCompat(buildNotification())
     }
 
     private fun startForegroundCompat(notification: Notification) {
@@ -218,9 +261,9 @@ class ProtectionService : Service(), ProtectionController.Sink {
         )
     }
 
-    private fun pendingRelockIntent(): PendingIntent {
+    private fun pendingLockIntent(): PendingIntent {
         val intent = Intent(this, ProtectionService::class.java).apply {
-            action = ACTION_RELOCK
+            action = ACTION_LOCK
         }
         return PendingIntent.getService(
             this, 1, intent,
@@ -228,30 +271,74 @@ class ProtectionService : Service(), ProtectionController.Sink {
         )
     }
 
-    private fun buildNotification(): Notification {
-        val title = getString(R.string.protection_notification_title)
-        val canRelock = unlocked && ProtectionController.isCallActiveAndUnlocked()
-        val text = if (unlocked) {
-            getString(R.string.protection_unlocked_notification_text)
-        } else {
-            getString(R.string.protection_notification_text)
+    private fun pendingUnlockIntent(): PendingIntent {
+        val intent = Intent(this, ProtectionService::class.java).apply {
+            action = ACTION_UNLOCK
         }
+        return PendingIntent.getService(
+            this, 2, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun buildNotification(): Notification {
+        val locked = ProtectionController.isLocked()
+        val test = ProtectionController.isTestActive()
+        val active = ProtectionController.isCallActive()
+
+        val title: String
+        val text: String
+        when {
+            locked -> {
+                title = if (test) {
+                    getString(R.string.protection_title_test)
+                } else {
+                    getString(R.string.protection_title_locked)
+                }
+                text = getString(R.string.protection_locked_text)
+            }
+            test -> {
+                title = getString(R.string.protection_title_test)
+                text = getString(R.string.protection_test_text)
+            }
+            active -> {
+                title = getString(R.string.protection_title_armed)
+                text = getString(R.string.protection_armed_text)
+            }
+            else -> {
+                title = getString(R.string.protection_notification_title)
+                text = getString(R.string.protection_notification_text)
+            }
+        }
+
+        val contentIntent = when {
+            locked -> pendingUnlockIntent()
+            test || active -> pendingLockIntent()
+            else -> pendingSetupIntent()
+        }
+
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_lock)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(if (canRelock) pendingRelockIntent() else pendingSetupIntent())
+            .setContentIntent(contentIntent)
             .setOngoing(true)
             .setAutoCancel(false)
             .setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-        if (canRelock) {
-            builder.addAction(
+
+        when {
+            locked -> builder.addAction(
                 R.drawable.ic_stat_lock,
-                getString(R.string.protection_relock_action),
-                pendingRelockIntent()
+                getString(R.string.protection_unlock_action),
+                pendingUnlockIntent()
+            )
+            test || active -> builder.addAction(
+                R.drawable.ic_stat_lock,
+                getString(R.string.protection_lock_action),
+                pendingLockIntent()
             )
         }
         return builder.build()

@@ -118,12 +118,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        CallNotificationListener.requestRebindIfNeeded(this)
         resumeTick++
     }
 }
 
 private data class Status(
     val hasPin: Boolean,
+    val pinRequired: Boolean,
     val pinLength: Int,
     val listener: Boolean,
     val overlay: Boolean,
@@ -137,6 +139,7 @@ private fun readStatus(ctx: Context): Status {
     val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
     return Status(
         hasPin = Prefs.hasPin(ctx),
+        pinRequired = Prefs.isPinRequired(ctx),
         pinLength = Prefs.pinLength(ctx),
         listener = CallNotificationListener.isEnabled(ctx),
         overlay = Settings.canDrawOverlays(ctx),
@@ -224,7 +227,7 @@ private fun CallGuardScreen(
             }
         }
 
-        if (!s.hasPin || showPinSetup) {
+        if (showPinSetup) {
             PinSetupCard(
                 isChange = s.hasPin,
                 onSaved = {
@@ -243,14 +246,62 @@ private fun CallGuardScreen(
                 modifier = Modifier.padding(top = 6.dp)
             )
 
-            PermissionRow(
-                icon = Icons.Filled.VpnKey,
-                title = "1. Set your secret PIN",
-                desc = "4–6 digits · required to unlock during a call",
-                ok = true,
-                button = "Change",
-                onClick = { verifyAction = "change_pin" }
-            )
+            Card(colors = CardDefaults.cardColors(containerColor = CARD), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.VpnKey,
+                            contentDescription = null,
+                            tint = if (s.pinRequired) GREEN else MUTED,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "1. Ask for PIN to unlock",
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                fontSize = 15.sp
+                            )
+                            Text(
+                                when {
+                                    s.pinRequired -> "PIN is ON · tap the red lock icon, then enter PIN"
+                                    s.hasPin -> "PIN is OFF · the lock icon unlocks without a PIN"
+                                    else -> "No PIN yet · turn on to create one"
+                                },
+                                fontSize = 12.sp,
+                                color = MUTED,
+                                lineHeight = 17.sp
+                            )
+                        }
+                        Switch(
+                            checked = s.pinRequired,
+                            onCheckedChange = { desired ->
+                                if (desired) {
+                                    if (s.hasPin) {
+                                        Prefs.setPinRequired(ctx, true)
+                                        onRefresh()
+                                    } else {
+                                        showPinSetup = true
+                                    }
+                                } else if (s.hasPin) {
+                                    verifyAction = "pin_off"
+                                }
+                            }
+                        )
+                    }
+                    if (s.hasPin) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { verifyAction = "change_pin" },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Change PIN", fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
 
             PermissionRow(
                 icon = Icons.Filled.NotificationsActive,
@@ -264,7 +315,7 @@ private fun CallGuardScreen(
             PermissionRow(
                 icon = Icons.Filled.Layers,
                 title = "3. Draw over other apps",
-                desc = "Shows the invisible shield that blocks screen touches",
+                desc = "Shows a floating lock icon when a WhatsApp call starts",
                 ok = s.overlay,
                 button = if (s.overlay) "Open" else "Enable",
                 onClick = { openOverlaySettings(ctx) }
@@ -299,7 +350,7 @@ private fun CallGuardScreen(
             PermissionRow(
                 icon = Icons.Filled.AccessibilityNew,
                 title = "6. Backup detector (optional)",
-                desc = "Extra reliability on aggressive ROMs + 3× Volume-Down unlock / re-lock shortcut",
+                desc = "Extra reliability on aggressive ROMs + 3× Volume-Down unlock shortcut",
                 ok = s.accessibility,
                 button = if (s.accessibility) "Open" else "Enable",
                 onClick = { openAccessibilitySettings(ctx) }
@@ -316,7 +367,7 @@ private fun CallGuardScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Auto-protect on WhatsApp calls", fontWeight = FontWeight.SemiBold, color = Color.White)
-                        Text("Locks the screen the moment a call appears", fontSize = 12.sp, color = MUTED)
+                        Text("Shows a lock icon when a call starts; tap it to lock", fontSize = 12.sp, color = MUTED)
                     }
                     Switch(
                         checked = s.autoEnabled,
@@ -351,31 +402,29 @@ private fun CallGuardScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "How to unlock during a call (secret, hidden):\n" +
-                            "• Press & hold with TWO fingers for 1 second anywhere, OR\n" +
-                            "• Tap the TOP-LEFT corner 5 times quickly, OR\n" +
-                            "• Press Volume Down 3 times quickly (if backup detector is on).\n" +
-                            "Then enter your PIN. Answering the call needs an unlock first.\n\n" +
-                            "To lock again during the SAME call (no PIN needed):\n" +
-                            "• Tap the floating lock icon 3 times quickly, OR\n" +
-                            "• Tap the TOP-LEFT corner 5 times quickly, OR\n" +
-                            "• 2-finger hold 1 second in the top-left corner, OR\n" +
-                            "• Press Volume Down 3 times quickly, OR\n" +
-                            "• Tap 'Re-lock now' in the CallGuard notification (no app needed), OR\n" +
-                            "• Use the 'Re-lock now' button below.",
+                        "How to use during a call:\n" +
+                            "• A WhatsApp call starts → a green lock icon appears. Touches are NOT locked yet.\n" +
+                            "• Tap the green lock icon → touches are locked (icon turns red).\n" +
+                            "• Tap the red lock icon → unlock. If PIN is ON, enter your PIN. If PIN is OFF, it unlocks directly.\n\n" +
+                            "Hidden gestures while locked (2-finger hold 1 second anywhere, 5 taps in the top-left corner, or Volume Down 3 times):\n" +
+                            "• With PIN ON they open the PIN pad.\n" +
+                            "• With PIN OFF they unlock directly.\n\n" +
+                            "You can also use 'Lock now' / 'Unlock' in the CallGuard notification.",
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
                         color = Color(0xFFCBD5E1)
                     )
                     Spacer(Modifier.height(12.dp))
-                    val canRelock = remember(resumeTick) { ProtectionController.isCallActiveAndUnlocked() }
-                    if (canRelock) {
+                    val canLockNow = remember(resumeTick) {
+                        ProtectionController.isCallActive() && !ProtectionController.isLocked()
+                    }
+                    if (canLockNow) {
                         OutlinedButton(
                             onClick = {
-                                if (ProtectionController.relockCurrentCall(ctx)) {
+                                if (ProtectionController.lockNow(ctx)) {
                                     Toast.makeText(
                                         ctx,
-                                        "Touch protection re-locked for this call",
+                                        "Touches locked for this call",
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 }
@@ -385,7 +434,7 @@ private fun CallGuardScreen(
                         ) {
                             Icon(Icons.Filled.Lock, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Re-lock now (same call)")
+                            Text("Lock touches now (call)")
                         }
                         Spacer(Modifier.height(10.dp))
                     }
@@ -399,7 +448,7 @@ private fun CallGuardScreen(
                             } else {
                                 Toast.makeText(
                                     ctx,
-                                    "Touch lock ON for 15s · use secret gesture + PIN",
+                                    "Tap the green lock icon to lock · test ends in 15 s",
                                     Toast.LENGTH_LONG
                                 ).show()
                             }
@@ -409,7 +458,7 @@ private fun CallGuardScreen(
                     ) {
                         Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Test touch lock (15 seconds)")
+                        Text("Test lock icon (15 seconds)")
                     }
                 }
             }
@@ -420,8 +469,8 @@ private fun CallGuardScreen(
                     Spacer(Modifier.width(10.dp))
                     Text(
                         "Limitation: a regular Android app cannot block system-level buttons " +
-                            "(status bar, power button). It blocks all taps on the call screen and " +
-                            "over apps; your PIN is required for each new call.",
+                            "(status bar, power button). While locked it blocks all taps on the call " +
+                            "screen and over apps.",
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                         color = MUTED
@@ -440,6 +489,10 @@ private fun CallGuardScreen(
                 when (action) {
                     "disable" -> {
                         Prefs.setAutoEnabled(ctx, false)
+                        onRefresh()
+                    }
+                    "pin_off" -> {
+                        Prefs.setPinRequired(ctx, false)
                         onRefresh()
                     }
                     "change_pin" -> showPinSetup = true
@@ -495,14 +548,14 @@ private fun PinSetupCard(isChange: Boolean, onSaved: () -> Unit, onCancel: (() -
     Card(colors = CardDefaults.cardColors(containerColor = CARD), shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.padding(18.dp)) {
             Text(
-                if (isChange) "Change your secret PIN" else "Step 1 · Create your secret PIN",
+                if (isChange) "Change your secret PIN" else "Create your secret PIN",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Choose 4–6 digits. You will need this PIN to unlock the screen " +
+                "Choose 4–6 digits. With PIN ON you will need it to unlock the screen " +
                     "during a WhatsApp call. Do not share it with your child.",
                 fontSize = 13.sp,
                 color = MUTED,

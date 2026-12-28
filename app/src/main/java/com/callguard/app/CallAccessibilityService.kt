@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -12,13 +13,15 @@ import java.util.ArrayDeque
 
 /**
  * Optional backup detector for phones/ROMs that aggressively suppress notifications,
- * plus a discreet 3x Volume-Down shortcut to open the PIN pad (or re-lock when unlocked).
+ * plus a discreet 3x Volume-Down unlock shortcut while touches are locked.
  *
- * It may START protection; only notification state (or the test timer) ends it.
+ * It may START protection; only notification state, leaving the call screen,
+ * the 60 s signal timeout or the test timer ends it.
  */
 class CallAccessibilityService : AccessibilityService() {
 
     companion object {
+        private const val TAG = "CallGuardDetect"
         private val ONGOING_UI_SIGNALS = listOf(
             "ongoing call", "ongoing voice call", "ongoing video call",
             "call duration", "end call", "hang up", "return to call"
@@ -51,8 +54,15 @@ class CallAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString()
-        if (pkg != "com.whatsapp" && pkg != "com.whatsapp.w4b") return
-        if (!Prefs.hasPin(this) || !Prefs.isAutoEnabled(this)) return
+        val isWhatsApp = pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b"
+        if (!isWhatsApp) {
+            // Left the WhatsApp window (home, another app): the call screen is gone.
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                ProtectionController.onAccessibilityNonCall(this)
+            }
+            return
+        }
+        if (!Prefs.isAutoEnabled(this)) return
 
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
@@ -84,10 +94,11 @@ class CallAccessibilityService : AccessibilityService() {
             volumeDownTimes.add(now)
             if (volumeDownTimes.size >= 3) {
                 volumeDownTimes.clear()
-                if (ProtectionController.isCallActiveAndUnlocked()) {
-                    ProtectionController.relockCurrentCall(this)
-                } else {
-                    ProtectionController.requestUnlockPad()
+                // Shortcut only works while touches are locked: asks for PIN
+                // (if PIN is ON) or unlocks directly (if PIN is OFF).
+                if (ProtectionController.isLocked()) {
+                    Log.d(TAG, "Volume-Down x3 unlock request")
+                    ProtectionController.requestUnlock(this)
                 }
             }
         }
