@@ -6,12 +6,12 @@
 
 [![Android](https://img.shields.io/badge/Platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Language-Kotlin-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Version](https://img.shields.io/badge/Version-1.0.9-22C55E)](../../releases/latest)
-[![Download APK](https://img.shields.io/badge/⬇_Download-CallGuard--v1.0.9.apk-16A34A)](../../releases/latest)
+[![Version](https://img.shields.io/badge/Version-1.0.10-22C55E)](../../releases/latest)
+[![Download APK](https://img.shields.io/badge/⬇_Download-CallGuard--v1.0.10.apk-16A34A)](../../releases/latest)
 
 **CallGuard** protects your WhatsApp calls. When a WhatsApp call starts, a floating lock icon appears — touches are **not** locked yet, so the parent can tap the icon to lock the screen. While locked, your child cannot tap **End call**, **Minimize**, **Mute**, **Speaker** or any other button on the call screen. Tap the same lock icon to unlock. You can choose whether unlocking asks for a secret PIN or not.
 
-No root. No ads. No internet permission. No data collection.
+No root. No ads. No tracking. Internet is used only to check for app updates on GitHub.
 
 </div>
 
@@ -37,16 +37,17 @@ No root. No ads. No internet permission. No data collection.
 - 🔔 **Notification control** — the CallGuard notification shows **Lock now** / **Unlock** buttons; no need to open the app.
 - 🔄 **Auto clean-up** — the icon and shield remove themselves when the call ends.
 - 🛡️ **Secure PIN storage** — PIN is stored as a salted PBKDF2-HMAC-SHA256 hash, never in plain text. 5 wrong tries trigger a 15-second lockout.
-- 🧪 **Test mode** — tap the icon to try locking for 15 seconds without waiting for a real call.
+- 🧱 **Grid home screen** — every permission and tool is a tile with an icon and label; tap a tile to open it.
+- ⬆️ **Check for update** — one tap checks the latest GitHub release and opens the APK download in your browser.
 - 🔁 **Self-healing detection** — the app re-binds its notification listener and uses debounced call-end detection plus an accessibility timeout, so it does not get stuck or stop working until you clear app data.
-- 🌐 **Offline & private** — no internet permission, no analytics, no ads.
+- 🌐 **Private** — no analytics, no ads, no data collection. Internet access is used only for the **Check for update** button (reads the latest GitHub release and opens the APK download in your browser).
 - 🪶 **Lightweight** — small native Kotlin app, Android 8.0+ (API 26+).
 
 ---
 
 ## 📥 Download & Install
 
-1. Download the latest APK from the **[Releases page](../../releases/latest)**: `CallGuard-v1.0.9.apk`.
+1. Download the latest APK from the **[Releases page](../../releases/latest)**: `CallGuard-v1.0.10.apk`.
 2. Open the APK on your Android phone and allow **Install unknown apps** if asked.
 3. Open **CallGuard**. A PIN is optional: turn on **Ask for PIN to unlock** in the checklist if you want one (easy PINs like `1234` or `0000` are rejected).
 4. Enable these permissions from the checklist:
@@ -110,7 +111,7 @@ With PIN ON these open the PIN pad. With PIN OFF they unlock directly.
 | Ignore battery optimization | Prevent Android from killing call detection |
 | Accessibility (optional) | Backup call detector and Volume-key shortcut |
 
-CallGuard does **not** request internet access. Nothing leaves your phone.
+CallGuard uses the internet only for the **Check for update** button: it reads the latest release info from GitHub and opens the APK download in your browser. No other data is sent.
 
 ---
 
@@ -126,7 +127,7 @@ No. The touch shield blocks End call, Minimize, Mute and all other call buttons 
 Tap the red lock icon. Enter your PIN if PIN is ON; with PIN OFF it unlocks directly. Open the app and turn **Ask for PIN to unlock** off if you do not want a PIN.
 
 **Does CallGuard read my WhatsApp messages?**
-No. It only reads call notification metadata to detect an active call. No message content, no internet permission.
+No. It only reads call notification metadata to detect an active call. No message content is read or sent. Internet is used only for the update check.
 
 **Is root required?**
 No root, no ADB, no PC needed.

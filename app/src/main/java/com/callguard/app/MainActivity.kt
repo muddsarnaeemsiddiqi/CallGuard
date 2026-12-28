@@ -35,8 +35,10 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.WarningAmber
@@ -67,6 +69,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -303,84 +306,177 @@ private fun CallGuardScreen(
                 }
             }
 
-            PermissionRow(
-                icon = Icons.Filled.NotificationsActive,
-                title = "2. Notification access",
-                desc = "Detects incoming and ongoing WhatsApp calls automatically",
-                ok = s.listener,
-                button = if (s.listener) "Open" else "Enable",
-                onClick = { openNotificationSettings(ctx) }
-            )
+            var updateState by remember { mutableStateOf<String?>(null) }
+            val currentVersion = remember(resumeTick) { UpdateChecker.currentVersion(ctx) }
 
-            PermissionRow(
-                icon = Icons.Filled.Layers,
-                title = "3. Draw over other apps",
-                desc = "Shows a floating lock icon when a WhatsApp call starts",
-                ok = s.overlay,
-                button = if (s.overlay) "Open" else "Enable",
-                onClick = { openOverlaySettings(ctx) }
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GridTile(
+                    icon = Icons.Filled.NotificationsActive,
+                    label = "Notification access",
+                    status = if (s.listener) "ON" else "NEEDED",
+                    statusColor = if (s.listener) GREEN else AMBER,
+                    modifier = Modifier.weight(1f),
+                    onClick = { openNotificationSettings(ctx) }
+                )
+                GridTile(
+                    icon = Icons.Filled.Layers,
+                    label = "Draw over apps",
+                    status = if (s.overlay) "ON" else "NEEDED",
+                    statusColor = if (s.overlay) GREEN else AMBER,
+                    modifier = Modifier.weight(1f),
+                    onClick = { openOverlaySettings(ctx) }
+                )
+            }
 
-            PermissionRow(
-                icon = Icons.Filled.NotificationsActive,
-                title = "4. Notifications",
-                desc = "Keeps the protection service running reliably",
-                ok = s.postNotif,
-                button = if (s.postNotif) "Open" else "Allow",
-                onClick = {
-                    if (s.postNotif) {
-                        safeStart(ctx, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                            putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-                        })
-                    } else {
-                        requestNotifications()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GridTile(
+                    icon = Icons.Filled.Notifications,
+                    label = "Notifications",
+                    status = if (s.postNotif) "ON" else "NEEDED",
+                    statusColor = if (s.postNotif) GREEN else AMBER,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        if (s.postNotif) {
+                            safeStart(ctx, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                            })
+                        } else {
+                            requestNotifications()
+                        }
                     }
-                }
-            )
+                )
+                GridTile(
+                    icon = Icons.Filled.BatteryChargingFull,
+                    label = "Battery",
+                    status = if (s.batteryIgnored) "OK" else "OFF",
+                    statusColor = if (s.batteryIgnored) GREEN else AMBER,
+                    modifier = Modifier.weight(1f),
+                    onClick = { openBatterySettings(ctx) }
+                )
+            }
 
-            PermissionRow(
-                icon = Icons.Filled.BatteryChargingFull,
-                title = "5. Ignore battery optimization",
-                desc = "Recommended so Android does not kill call detection",
-                ok = s.batteryIgnored,
-                button = if (s.batteryIgnored) "Open" else "Enable",
-                onClick = { openBatterySettings(ctx) }
-            )
-
-            PermissionRow(
-                icon = Icons.Filled.AccessibilityNew,
-                title = "6. Backup detector (optional)",
-                desc = "Extra reliability on aggressive ROMs + 3× Volume-Down unlock shortcut",
-                ok = s.accessibility,
-                button = if (s.accessibility) "Open" else "Enable",
-                onClick = { openAccessibilitySettings(ctx) }
-            )
-
-            Card(colors = CardDefaults.cardColors(containerColor = CARD), shape = RoundedCornerShape(16.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Filled.Lock, null, tint = GREEN, modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Auto-protect on WhatsApp calls", fontWeight = FontWeight.SemiBold, color = Color.White)
-                        Text("Shows a lock icon when a call starts; tap it to lock", fontSize = 12.sp, color = MUTED)
-                    }
-                    Switch(
-                        checked = s.autoEnabled,
-                        onCheckedChange = { desired ->
-                            if (desired) {
-                                Prefs.setAutoEnabled(ctx, true)
-                                onRefresh()
-                            } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GridTile(
+                    icon = Icons.Filled.AccessibilityNew,
+                    label = "Backup detector",
+                    status = when {
+                        s.accessibility -> "ON"
+                        else -> "OPTIONAL"
+                    },
+                    statusColor = if (s.accessibility) GREEN else MUTED,
+                    modifier = Modifier.weight(1f),
+                    onClick = { openAccessibilitySettings(ctx) }
+                )
+                GridTile(
+                    icon = Icons.Filled.Shield,
+                    label = "Auto-protect",
+                    status = if (s.autoEnabled) "ON" else "OFF",
+                    statusColor = if (s.autoEnabled) GREEN else AMBER,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        if (s.autoEnabled) {
+                            if (s.hasPin) {
                                 verifyAction = "disable"
+                            } else {
+                                Prefs.setAutoEnabled(ctx, false)
+                                onRefresh()
+                            }
+                        } else {
+                            Prefs.setAutoEnabled(ctx, true)
+                            onRefresh()
+                        }
+                    }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GridTile(
+                    icon = Icons.Filled.PlayArrow,
+                    label = "Test lock icon",
+                    status = "15 SEC",
+                    statusColor = GREEN,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        if (!s.overlay) {
+                            Toast.makeText(ctx, "Enable 'Draw over other apps' first", Toast.LENGTH_SHORT).show()
+                            openOverlaySettings(ctx)
+                        } else if (!ProtectionController.startTest(ctx)) {
+                            Toast.makeText(ctx, "Turn on Auto-protect first", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(
+                                ctx,
+                                "Tap the green lock icon to lock · test ends in 15 s",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                )
+                GridTile(
+                    icon = Icons.Filled.SystemUpdate,
+                    label = "Check for update",
+                    status = when {
+                        updateState == "checking" -> "CHECKING…"
+                        updateState == "uptodate" -> "UP TO DATE"
+                        updateState == "failed" -> "FAILED · RETRY"
+                        updateState != null && updateState!!.startsWith("new:") ->
+                            "NEW v${updateState!!.removePrefix("new:")}"
+                        else -> "v$currentVersion"
+                    },
+                    statusColor = when {
+                        updateState == "checking" -> AMBER
+                        updateState == "failed" -> AMBER
+                        updateState != null && updateState!!.startsWith("new:") -> GREEN
+                        updateState == "uptodate" -> GREEN
+                        else -> MUTED
+                    },
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        if (updateState != "checking") {
+                            updateState = "checking"
+                            UpdateChecker.check(ctx) { result ->
+                                when (result) {
+                                    is UpdateChecker.Result.Newer -> {
+                                        updateState = "new:${result.version}"
+                                        Toast.makeText(
+                                            ctx,
+                                            "New version ${result.version} found — opening download in browser",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                        UpdateChecker.openInBrowser(ctx, result.downloadUrl)
+                                    }
+                                    is UpdateChecker.Result.UpToDate -> {
+                                        updateState = "uptodate"
+                                        Toast.makeText(
+                                            ctx,
+                                            "You already have the latest version (${result.version})",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                    UpdateChecker.Result.Failed -> {
+                                        updateState = "failed"
+                                        Toast.makeText(
+                                            ctx,
+                                            "Could not check for update. Check internet and try again",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
                             }
                         }
-                    )
-                }
+                    }
+                )
             }
 
             val missingRequired = !s.listener || !s.overlay || !s.postNotif
@@ -436,29 +532,6 @@ private fun CallGuardScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("Lock touches now (call)")
                         }
-                        Spacer(Modifier.height(10.dp))
-                    }
-                    Button(
-                        onClick = {
-                            if (!s.overlay) {
-                                Toast.makeText(ctx, "Enable 'Draw over other apps' first", Toast.LENGTH_SHORT).show()
-                                openOverlaySettings(ctx)
-                            } else if (!ProtectionController.startTest(ctx)) {
-                                Toast.makeText(ctx, "Turn on Auto-protect first", Toast.LENGTH_SHORT).show()
-                            } else {
-                                Toast.makeText(
-                                    ctx,
-                                    "Tap the green lock icon to lock · test ends in 15 s",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = GREEN, contentColor = Color(0xFF08251C))
-                    ) {
-                        Icon(Icons.Filled.PlayArrow, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Test lock icon (15 seconds)")
                     }
                 }
             }
@@ -503,38 +576,47 @@ private fun CallGuardScreen(
 }
 
 @Composable
-private fun PermissionRow(
+private fun GridTile(
     icon: ImageVector,
-    title: String,
-    desc: String,
-    ok: Boolean,
-    button: String,
+    label: String,
+    status: String,
+    statusColor: Color,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Card(colors = CardDefaults.cardColors(containerColor = CARD), shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, null, tint = if (ok) GREEN else AMBER, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(title, fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 15.sp)
-                Spacer(Modifier.weight(1f))
-                Text(
-                    if (ok) "ON" else "NEEDED",
-                    color = if (ok) GREEN else AMBER,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(desc, fontSize = 12.sp, color = MUTED, lineHeight = 17.sp)
+    Card(
+        onClick = onClick,
+        colors = CardDefaults.cardColors(containerColor = CARD),
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.height(112.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(icon, null, tint = statusColor, modifier = Modifier.size(28.dp))
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = onClick,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text(button, fontSize = 13.sp)
-            }
+            Text(
+                label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                lineHeight = 16.sp
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                status,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = statusColor,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
         }
     }
 }
