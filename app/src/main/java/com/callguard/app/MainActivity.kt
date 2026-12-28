@@ -357,6 +357,7 @@ private fun CallGuardScreen(
                             "• Press Volume Down 3 times quickly (if backup detector is on).\n" +
                             "Then enter your PIN. Answering the call needs an unlock first.\n\n" +
                             "To lock again during the SAME call (no PIN needed):\n" +
+                            "• Tap the floating lock icon 3 times quickly, OR\n" +
                             "• Tap the TOP-LEFT corner 5 times quickly, OR\n" +
                             "• 2-finger hold 1 second in the top-left corner, OR\n" +
                             "• Press Volume Down 3 times quickly, OR\n" +

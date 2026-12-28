@@ -6,8 +6,8 @@
 
 [![Android](https://img.shields.io/badge/Platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Language-Kotlin-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Version](https://img.shields.io/badge/Version-1.0.7-22C55E)](../../releases/latest)
-[![Download APK](https://img.shields.io/badge/⬇_Download-CallGuard--v1.0.7.apk-16A34A)](../../releases/latest)
+[![Version](https://img.shields.io/badge/Version-1.0.8-22C55E)](../../releases/latest)
+[![Download APK](https://img.shields.io/badge/⬇_Download-CallGuard--v1.0.8.apk-16A34A)](../../releases/latest)
 
 **CallGuard** locks the touch screen automatically when a WhatsApp call starts. Your child cannot tap **End call**, **Minimize**, **Mute**, **Speaker** or any other button on the call screen. Only a parent who knows the secret gesture **and** the secret PIN can unlock the screen.
 
@@ -32,7 +32,7 @@ No root. No ads. No internet permission. No data collection.
 - 👶 **Kid-proof call protection** — blocks touches on the WhatsApp call screen: End call, Minimize, Mute, Speaker, video toggle and chat.
 - 🚫 **No accidental call drop** — children cannot end, cut or minimize an important call.
 - 🔑 **Secret gesture + secret PIN** — unlock with a two-finger press & hold, 5 quick taps in the top-left corner, or Volume Down ×3, then your 4–6 digit PIN.
-- ♻️ **Re-lock during the same call** — lock the call again without a PIN from the notification (**Re-lock now**) or a quick gesture.
+- ♻️ **Re-lock during the same call (no PIN)** — tap the floating lock icon **3 times** to lock the call again, or use the notification (**Re-lock now**).
 - 🔔 **Notification control** — tap the CallGuard notification or its **Re-lock now** action button; no need to open the app.
 - 🔄 **Auto re-arm** — the shield removes itself when the call ends and comes back on the next call.
 - 🛡️ **Secure PIN storage** — PIN is stored as a salted PBKDF2-HMAC-SHA256 hash, never in plain text. 5 wrong tries trigger a 15-second lockout.
@@ -44,7 +44,7 @@ No root. No ads. No internet permission. No data collection.
 
 ## 📥 Download & Install
 
-1. Download the latest APK from the **[Releases page](../../releases/latest)**: `CallGuard-v1.0.7.apk`.
+1. Download the latest APK from the **[Releases page](../../releases/latest)**: `CallGuard-v1.0.8.apk`.
 2. Open the APK on your Android phone and allow **Install unknown apps** if asked.
 3. Open **CallGuard** and create a 4–6 digit secret PIN (easy PINs like `1234` or `0000` are rejected).
 4. Enable these permissions from the checklist:
@@ -73,6 +73,7 @@ Then enter your **PIN**. The shield opens for this call only. The next call lock
 
 ### Lock again during the same call (no PIN needed)
 
+- Tap the floating **lock icon** (top-left) **3 times quickly**
 - Tap **Re-lock now** in the CallGuard notification, **or** tap the notification itself while unlocked
 - Tap the top-left corner **5 times quickly**
 - Two-finger press & hold for 1 second in the top-left corner

@@ -5,7 +5,7 @@
     <string name="channel_description">Background notification while automatic touch protection is active</string>
     <string name="protection_notification_title">CallGuard: Touch protection</string>
     <string name="protection_notification_text">Screen touches are blocked during WhatsApp calls</string>
-    <string name="protection_unlocked_notification_text">Unlocked for this call · tap or use Re-lock now to lock again</string>
+    <string name="protection_unlocked_notification_text">Unlocked for this call · tap the lock icon 3× or use Re-lock now</string>
     <string name="protection_relock_action">Re-lock now</string>
     <string name="permission_notification_title">CallGuard needs overlay permission</string>
     <string name="permission_notification_text">Tap to open setup and enable Draw over other apps</string>
