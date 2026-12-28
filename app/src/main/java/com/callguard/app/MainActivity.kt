@@ -268,7 +268,7 @@ private fun CallGuardScreen(
                             )
                             Text(
                                 when {
-                                    s.pinRequired -> "PIN is ON · tap the red lock icon, then enter PIN"
+                                    s.pinRequired -> "PIN is ON · hold the red lock icon, then enter PIN"
                                     s.hasPin -> "PIN is OFF · the lock icon unlocks without a PIN"
                                     else -> "No PIN yet · turn on to create one"
                                 },
@@ -501,7 +501,7 @@ private fun CallGuardScreen(
                         "How to use during a call:\n" +
                             "• A WhatsApp call starts → a green lock icon appears. Touches are NOT locked yet.\n" +
                             "• Tap the green lock icon → touches are locked (icon turns red).\n" +
-                            "• Tap the red lock icon → unlock. If PIN is ON, enter your PIN. If PIN is OFF, it unlocks directly.\n" +
+                            "• Touch and hold the red lock icon for about 1 second → unlock. A single tap does nothing. If PIN is ON, enter your PIN. If PIN is OFF, it unlocks directly.\n" +
                             "• Drag the lock icon to move it anywhere on the screen. Its position is saved.\n\n" +
                             "Hidden gestures while locked (2-finger hold 1 second anywhere, 5 taps in the top-left corner, or Volume Down 3 times):\n" +
                             "• With PIN ON they open the PIN pad.\n" +

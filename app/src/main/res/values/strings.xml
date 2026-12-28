@@ -8,7 +8,7 @@
     <string name="protection_title_armed">CallGuard: WhatsApp call active</string>
     <string name="protection_armed_text">Tap the green lock icon to lock screen touches</string>
     <string name="protection_title_locked">CallGuard: Touches locked</string>
-    <string name="protection_locked_text">Tap the red lock icon to unlock</string>
+    <string name="protection_locked_text">Touch and hold the red lock icon to unlock</string>
     <string name="protection_title_test">CallGuard: Test mode</string>
     <string name="protection_test_text">Tap the green lock icon to lock · test ends in 15 s</string>
     <string name="protection_lock_action">Lock now</string>

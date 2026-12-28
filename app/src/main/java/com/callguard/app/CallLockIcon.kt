@@ -7,6 +7,8 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.util.TypedValue
@@ -23,7 +25,8 @@ import androidx.core.graphics.drawable.DrawableCompat
  * Floating lock icon shown while a WhatsApp call is active.
  *
  * Green ring = touches are not locked yet; single tap locks touches.
- * Red ring  = touches are locked; single tap asks to unlock (PIN pad if PIN is ON).
+ * Red ring  = touches are locked; a single tap does nothing. Press and hold for
+ * about 1 second to ask for unlock (PIN pad if PIN is ON, direct unlock if PIN is OFF).
  * Press and drag moves the icon anywhere on the screen; the position is saved.
  */
 class CallLockIcon(
@@ -49,11 +52,21 @@ class CallLockIcon(
     private var startX = 0
     private var startY = 0
     private var dragging = false
+    private var longPressFired = false
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val handler = Handler(Looper.getMainLooper())
+    private val longPressRunnable = Runnable {
+        if (!dragging) {
+            longPressFired = true
+            alpha = 0.95f
+            vibrate(35L)
+            onTap()
+        }
+    }
 
     init {
         isClickable = true
-        contentDescription = if (locked) "Unlock touches" else "Lock touches"
+        contentDescription = if (locked) "Touch and hold to unlock touches" else "Lock touches"
         alpha = 0.95f
     }
 
@@ -105,13 +118,21 @@ class CallLockIcon(
                 startX = params.x
                 startY = params.y
                 dragging = false
+                longPressFired = false
                 alpha = 0.7f
+                if (locked) {
+                    handler.removeCallbacks(longPressRunnable)
+                    handler.postDelayed(longPressRunnable, LONG_PRESS_MS)
+                }
             }
 
             MotionEvent.ACTION_MOVE -> {
                 val dx = event.rawX - downRawX
                 val dy = event.rawY - downRawY
-                if (!dragging && hypot(dx, dy) > touchSlop) dragging = true
+                if (!dragging && hypot(dx, dy) > touchSlop) {
+                    dragging = true
+                    handler.removeCallbacks(longPressRunnable)
+                }
                 if (dragging) {
                     val metrics = resources.displayMetrics
                     val w = if (width > 0) width else params.width
@@ -130,12 +151,19 @@ class CallLockIcon(
 
             MotionEvent.ACTION_UP -> {
                 alpha = 0.95f
+                handler.removeCallbacks(longPressRunnable)
                 if (dragging) {
                     dragging = false
                     Prefs.setIconPosition(context, params.x, params.y)
                     vibrate(15L)
                     return true
                 }
+                if (longPressFired) {
+                    longPressFired = false
+                    return true
+                }
+                // While locked, a single tap never unlocks. Long-press is required.
+                if (locked) return true
                 val now = System.currentTimeMillis()
                 if (now - downAt < 500L &&
                     hypot(event.x - downX, event.y - downY) < dp(20f)
@@ -146,6 +174,8 @@ class CallLockIcon(
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(longPressRunnable)
+                longPressFired = false
                 dragging = false
                 alpha = 0.95f
             }
@@ -153,7 +183,13 @@ class CallLockIcon(
         return true
     }
 
+    override fun onDetachedFromWindow() {
+        handler.removeCallbacks(longPressRunnable)
+        super.onDetachedFromWindow()
+    }
+
     companion object {
+        private const val LONG_PRESS_MS = 900L
         fun layoutParams(context: Context): WindowManager.LayoutParams {
             val density = context.resources.displayMetrics.density
             val size = (64f * density).toInt()

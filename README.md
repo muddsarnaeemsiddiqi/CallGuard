@@ -6,8 +6,8 @@
 
 [![Android](https://img.shields.io/badge/Platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Language-Kotlin-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Version](https://img.shields.io/badge/Version-1.0.11-22C55E)](../../releases/latest)
-[![Download APK](https://img.shields.io/badge/⬇_Download-CallGuard--v1.0.11.apk-16A34A)](../../releases/latest)
+[![Version](https://img.shields.io/badge/Version-1.0.12-22C55E)](../../releases/latest)
+[![Download APK](https://img.shields.io/badge/⬇_Download-CallGuard--v1.0.12.apk-16A34A)](../../releases/latest)
 
 **CallGuard** protects your WhatsApp calls. When a WhatsApp call starts, a floating lock icon appears — touches are **not** locked yet, so the parent can tap the icon to lock the screen. While locked, your child cannot tap **End call**, **Minimize**, **Mute**, **Speaker** or any other button on the call screen. Tap the same lock icon to unlock. You can choose whether unlocking asks for a secret PIN or not.
 
@@ -31,7 +31,7 @@ No root. No ads. No tracking. Internet is used only to check for app updates on 
 - 🔒 **Floating lock icon on WhatsApp calls** — a green lock icon appears the moment an audio or video call begins. Touches stay free until you tap it.
 - 👆 **One tap to lock** — tap the green icon and the touches are locked. The icon turns red and stays on top of the shield.
 - 🖐️ **Drag to move** — press and drag the lock icon anywhere on the screen; its position is saved for the next call.
-- 👆 **One tap to unlock** — tap the red icon to unlock. With PIN ON you must enter your 4–6 digit PIN; with PIN OFF it unlocks directly.
+- 👆 **Hold to unlock** — a single tap on the red icon does nothing. Touch and hold it for about 1 second to unlock. With PIN ON you must enter your 4–6 digit PIN; with PIN OFF it unlocks directly.
 - 👶 **Kid-proof call protection** — while locked, blocks touches on the WhatsApp call screen: End call, Minimize, Mute, Speaker, video toggle and chat.
 - 🔀 **PIN ON / OFF switch** — turn the PIN requirement on or off any time from the app.
 - 🔑 **Hidden unlock gestures** — while locked, two-finger press & hold for 1 second, 5 quick taps in the top-left corner, or Volume Down ×3. They ask for the PIN if PIN is ON, otherwise they unlock directly.
@@ -48,7 +48,7 @@ No root. No ads. No tracking. Internet is used only to check for app updates on 
 
 ## 📥 Download & Install
 
-1. Download the latest APK from the **[Releases page](../../releases/latest)**: `CallGuard-v1.0.11.apk`.
+1. Download the latest APK from the **[Releases page](../../releases/latest)**: `CallGuard-v1.0.12.apk`.
 2. Open the APK on your Android phone and allow **Install unknown apps** if asked.
 3. Open **CallGuard**. A PIN is optional: turn on **Ask for PIN to unlock** in the checklist if you want one (easy PINs like `1234` or `0000` are rejected).
 4. Enable these permissions from the checklist:
@@ -57,7 +57,7 @@ No root. No ads. No tracking. Internet is used only to check for app updates on 
    - **Notifications** — required, keeps the protection service running.
    - **Ignore battery optimization** — recommended.
    - **Backup detector (Accessibility)** — optional, for stricter ROMs and the Volume-key shortcut.
-5. Tap **Test lock icon (15 seconds)** to try it instantly — tap the green icon to lock, tap the red icon to unlock.
+5. Tap **Test lock icon (15 seconds)** to try it instantly — tap the green icon to lock, touch and hold the red icon to unlock.
 
 > Requires Android 8.0 (Oreo) or newer. Tested on Android 13/14 phones.
 
@@ -69,7 +69,7 @@ No root. No ads. No tracking. Internet is used only to check for app updates on 
 
 1. A WhatsApp call starts → a **green lock icon** appears on the screen. Touches are **not** locked yet.
 2. Tap the green icon → touches are locked. The icon turns **red**.
-3. Tap the red icon → unlock. With **PIN ON** you must enter your PIN. With **PIN OFF** it unlocks directly.
+3. Touch and hold the red icon for about 1 second → unlock. A single tap does nothing. With **PIN ON** you must enter your PIN. With **PIN OFF** it unlocks directly.
 
 ### Hidden unlock gestures (while locked)
 
@@ -87,7 +87,7 @@ With PIN ON these open the PIN pad. With PIN OFF they unlock directly.
 ### How detection works
 
 1. **Call detection** — Android's `NotificationListenerService` detects an **ongoing/connected** WhatsApp call (ongoing call notification + call evidence such as mute, speaker or call duration). Opening WhatsApp, old missed-call notifications, or a ringing incoming call do not show the lock icon, so you can still answer the call. Message content is never read.
-2. **Lock icon** — a small floating overlay (`SYSTEM_ALERT_WINDOW`) that detects a single tap to lock or unlock.
+2. **Lock icon** — a small floating overlay (`SYSTEM_ALERT_WINDOW`) that detects a tap to lock, a touch-and-hold to unlock, and drag to move.
 3. **Touch shield** — a full-screen overlay (`SYSTEM_ALERT_WINDOW`) consumes every touch before WhatsApp can receive it.
 4. **Auto clean-up** — the icon and shield are removed when the call ends and appear again on the next call.
 
@@ -125,7 +125,7 @@ Yes. It auto-locks WhatsApp audio and video calls on Android 8.0+.
 No. The touch shield blocks End call, Minimize, Mute and all other call buttons until the parent unlocks with the secret gesture and PIN.
 
 **How do I stop CallGuard from locking a call?**
-Tap the red lock icon. Enter your PIN if PIN is ON; with PIN OFF it unlocks directly. Open the app and turn **Ask for PIN to unlock** off if you do not want a PIN.
+Touch and hold the red lock icon for about 1 second. Enter your PIN if PIN is ON; with PIN OFF it unlocks directly. Open the app and turn **Ask for PIN to unlock** off if you do not want a PIN.
 
 **Does CallGuard read my WhatsApp messages?**
 No. It only reads call notification metadata to detect an active call. No message content is read or sent. Internet is used only for the update check.
