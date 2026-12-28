@@ -16,6 +16,8 @@ object Prefs {
     private const val KEY_PIN_LENGTH = "pin_length"
     private const val KEY_AUTO_ENABLED = "auto_enabled"
     private const val KEY_PIN_REQUIRED = "pin_required"
+    private const val KEY_ICON_X = "icon_x"
+    private const val KEY_ICON_Y = "icon_y"
 
     private const val PBKDF2_ITERATIONS = 20_000
     private const val SALT_BYTES = 16
@@ -74,6 +76,17 @@ object Prefs {
 
     fun setPinRequired(ctx: Context, required: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_PIN_REQUIRED, required).apply()
+    }
+
+    /** Saved top-left position (px) of the floating lock icon, or null for default. */
+    fun iconPosition(ctx: Context): Pair<Int, Int>? {
+        val p = prefs(ctx)
+        if (!p.contains(KEY_ICON_X) || !p.contains(KEY_ICON_Y)) return null
+        return Pair(p.getInt(KEY_ICON_X, 0), p.getInt(KEY_ICON_Y, 0))
+    }
+
+    fun setIconPosition(ctx: Context, x: Int, y: Int) {
+        prefs(ctx).edit().putInt(KEY_ICON_X, x).putInt(KEY_ICON_Y, y).apply()
     }
 
     fun setAutoEnabled(ctx: Context, enabled: Boolean) {

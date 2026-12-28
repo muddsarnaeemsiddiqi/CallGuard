@@ -108,11 +108,12 @@ class ProtectionService : Service(), ProtectionController.Sink {
     }
 
     private fun addIconView(locked: Boolean, isTest: Boolean) {
-        val view = CallLockIcon(this, locked) {
+        val lp = CallLockIcon.layoutParams(this)
+        val view = CallLockIcon(this, locked, windowManager, lp) {
             ProtectionController.onLockIconTap(this)
         }
         try {
-            windowManager.addView(view, CallLockIcon.layoutParams(this))
+            windowManager.addView(view, lp)
             lockIcon = view
             iconShown = true
             iconLocked = locked

@@ -13,7 +13,9 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
+import kotlin.math.hypot
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.DrawableCompat
 
@@ -22,10 +24,13 @@ import androidx.core.graphics.drawable.DrawableCompat
  *
  * Green ring = touches are not locked yet; single tap locks touches.
  * Red ring  = touches are locked; single tap asks to unlock (PIN pad if PIN is ON).
+ * Press and drag moves the icon anywhere on the screen; the position is saved.
  */
 class CallLockIcon(
     context: Context,
     val locked: Boolean,
+    private val windowManager: WindowManager,
+    private val params: WindowManager.LayoutParams,
     private val onTap: () -> Unit
 ) : View(context) {
 
@@ -39,6 +44,12 @@ class CallLockIcon(
     private var downX = 0f
     private var downY = 0f
     private var downAt = 0L
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var startX = 0
+    private var startY = 0
+    private var dragging = false
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     init {
         isClickable = true
@@ -88,22 +99,56 @@ class CallLockIcon(
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
                 downY = event.y
+                downRawX = event.rawX
+                downRawY = event.rawY
                 downAt = System.currentTimeMillis()
+                startX = params.x
+                startY = params.y
+                dragging = false
                 alpha = 0.7f
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.rawX - downRawX
+                val dy = event.rawY - downRawY
+                if (!dragging && hypot(dx, dy) > touchSlop) dragging = true
+                if (dragging) {
+                    val metrics = resources.displayMetrics
+                    val w = if (width > 0) width else params.width
+                    val h = if (height > 0) height else params.height
+                    val maxX = (metrics.widthPixels - w).coerceAtLeast(0)
+                    val maxY = (metrics.heightPixels - h).coerceAtLeast(0)
+                    params.x = (startX + dx.toInt()).coerceIn(0, maxX)
+                    params.y = (startY + dy.toInt()).coerceIn(0, maxY)
+                    try {
+                        windowManager.updateViewLayout(this, params)
+                    } catch (_: Exception) {
+                        // Icon was detached while dragging.
+                    }
+                }
             }
 
             MotionEvent.ACTION_UP -> {
                 alpha = 0.95f
+                if (dragging) {
+                    dragging = false
+                    Prefs.setIconPosition(context, params.x, params.y)
+                    vibrate(15L)
+                    return true
+                }
                 val now = System.currentTimeMillis()
                 if (now - downAt < 500L &&
-                    kotlin.math.hypot(event.x - downX, event.y - downY) < dp(20f)
+                    hypot(event.x - downX, event.y - downY) < dp(20f)
                 ) {
                     vibrate(30L)
                     onTap()
                 }
             }
 
-            MotionEvent.ACTION_CANCEL -> alpha = 0.95f
+            MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                alpha = 0.95f
+            }
         }
         return true
     }
@@ -112,6 +157,10 @@ class CallLockIcon(
         fun layoutParams(context: Context): WindowManager.LayoutParams {
             val density = context.resources.displayMetrics.density
             val size = (64f * density).toInt()
+            val metrics = context.resources.displayMetrics
+            val maxX = (metrics.widthPixels - size).coerceAtLeast(0)
+            val maxY = (metrics.heightPixels - size).coerceAtLeast(0)
+            val saved = Prefs.iconPosition(context)
             return WindowManager.LayoutParams(
                 size,
                 size,
@@ -122,8 +171,8 @@ class CallLockIcon(
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                x = (10f * density).toInt()
-                y = (44f * density).toInt()
+                x = saved?.first?.coerceIn(0, maxX) ?: (10f * density).toInt()
+                y = saved?.second?.coerceIn(0, maxY) ?: (44f * density).toInt()
             }
         }
     }
