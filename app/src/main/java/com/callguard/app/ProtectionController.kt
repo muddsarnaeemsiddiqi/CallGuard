@@ -41,6 +41,8 @@ object ProtectionController {
     private var accessibilityCallActive = false
     private var locked = false
     private var testMode = false
+    /** Manual mode: the parent armed protection on any screen without an active call. */
+    private var manualMode = false
     private var lastSignalAt = 0L
 
     private var endRunnable: Runnable? = null
@@ -73,6 +75,9 @@ object ProtectionController {
         if (testMode) {
             if (locked) sink.showOverlay(true)
             sink.showIcon(locked, true)
+        } else if (ctx != null && manualMode) {
+            if (locked) sink.showOverlay(false)
+            sink.showIcon(locked, false)
         } else if (ctx != null && canProtect() && isCallActiveInternal()) {
             if (locked) sink.showOverlay(false)
             sink.showIcon(locked, false)
@@ -88,6 +93,14 @@ object ProtectionController {
         attach(ctx)
         if (testMode) return
         if (!canProtect()) {
+            if (manualMode) {
+                // Manual lock stays active even when auto-protect is OFF.
+                activeCallKeys.clear()
+                accessibilityCallActive = false
+                cancelConfirm()
+                cancelEnd()
+                return
+            }
             resetAll()
             sink?.hideIcon()
             sink?.hideOverlay()
@@ -190,9 +203,46 @@ object ProtectionController {
             if (locked) requestUnlock(ctx) else lockNow(ctx)
             return
         }
+        if (manualMode) {
+            if (locked) requestUnlock(ctx) else lockNow(ctx)
+            return
+        }
         if (!canProtect() || !isCallActiveInternal()) return
         if (locked) requestUnlock(ctx) else lockNow(ctx)
     }
+
+    /** Arms the floating lock icon on any screen, without a call. */
+    fun startManualLock(ctx: Context): Boolean {
+        attach(ctx)
+        if (testMode) finishTest()
+        cancelEnd()
+        cancelConfirm()
+        cancelAccessibilityTimeout()
+        manualMode = true
+        ensureService(ctx)
+        sink?.showIcon(locked, false)
+        Log.d(TAG, "Manual lock armed")
+        return true
+    }
+
+    /** Stops manual mode when it is not locked. A locked screen must be unlocked first. */
+    fun stopManualLock(ctx: Context) {
+        attach(ctx)
+        if (locked) return
+        manualMode = false
+        if (isCallActiveInternal() && canProtect()) {
+            cancelConfirm()
+            confirmCallBeforeLocking()
+        } else {
+            sink?.hideIcon()
+            sink?.stopProtectionService()
+        }
+        Log.d(TAG, "Manual lock stopped")
+    }
+
+    fun isManualMode(): Boolean = manualMode
+
+    fun isManualActive(): Boolean = manualMode && !isCallActiveInternal()
 
     /** Turn the touch shield ON for the current call (or test). No PIN needed to lock. */
     fun lockNow(ctx: Context): Boolean {
@@ -205,7 +255,7 @@ object ProtectionController {
             }
             return true
         }
-        if (!canProtect() || !isCallActiveInternal()) return false
+        if (!manualMode && (!canProtect() || !isCallActiveInternal())) return false
         if (locked) return true
         locked = true
         cancelConfirm()
@@ -245,16 +295,18 @@ object ProtectionController {
         if (!locked) return
         locked = false
         sink?.hideOverlay()
-        if (isCallActiveInternal()) {
+        if (manualMode) manualMode = false
+        if (isCallActiveInternal() && (canProtect() || manualMode)) {
             sink?.showIcon(false, false)
         } else {
+            cancelEnd()
             sink?.hideIcon()
             sink?.stopProtectionService()
         }
-        Log.d(TAG, "Unlocked call")
+        Log.d(TAG, "Unlocked")
     }
 
-    fun isCallActive(): Boolean = !testMode && isCallActiveInternal()
+    fun isCallActive(): Boolean = !testMode && (isCallActiveInternal() || manualMode)
 
     fun isLocked(): Boolean = locked
 
@@ -262,6 +314,7 @@ object ProtectionController {
         attach(ctx)
         if (!canProtect()) return false
         testMode = true
+        manualMode = false
         locked = false
         cancelEnd()
         cancelConfirm()
@@ -297,6 +350,7 @@ object ProtectionController {
         activeCallKeys.clear()
         accessibilityCallActive = false
         locked = false
+        manualMode = false
         cancelEnd()
         cancelConfirm()
         cancelAccessibilityTimeout()
@@ -335,6 +389,11 @@ object ProtectionController {
                     return
                 }
                 endRunnable = null
+                if (manualMode) {
+                    // Call ended, but the parent is still using manual lock.
+                    if (!locked) sink?.showIcon(false, false)
+                    return
+                }
                 locked = false
                 sink?.hideOverlay()
                 sink?.hideIcon()

@@ -7,6 +7,8 @@
     <string name="protection_notification_text">Ready · a lock icon appears when a WhatsApp call starts</string>
     <string name="protection_title_armed">CallGuard: WhatsApp call active</string>
     <string name="protection_armed_text">Tap the green lock icon to lock screen touches</string>
+    <string name="protection_title_manual">CallGuard: Manual lock</string>
+    <string name="protection_manual_text">Tap the green lock icon to lock touches on this screen</string>
     <string name="protection_title_locked">CallGuard: Touches locked</string>
     <string name="protection_locked_text">Touch and hold the red lock icon to unlock</string>
     <string name="protection_title_test">CallGuard: Test mode</string>

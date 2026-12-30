@@ -135,7 +135,9 @@ private data class Status(
     val postNotif: Boolean,
     val accessibility: Boolean,
     val batteryIgnored: Boolean,
-    val autoEnabled: Boolean
+    val autoEnabled: Boolean,
+    val manualMode: Boolean,
+    val locked: Boolean
 )
 
 private fun readStatus(ctx: Context): Status {
@@ -151,7 +153,9 @@ private fun readStatus(ctx: Context): Status {
             PackageManager.PERMISSION_GRANTED,
         accessibility = CallAccessibilityService.isEnabled(ctx),
         batteryIgnored = pm?.isIgnoringBatteryOptimizations(ctx.packageName) ?: true,
-        autoEnabled = Prefs.isAutoEnabled(ctx)
+        autoEnabled = Prefs.isAutoEnabled(ctx),
+        manualMode = ProtectionController.isManualMode(),
+        locked = ProtectionController.isLocked()
     )
 }
 
@@ -517,6 +521,50 @@ private fun CallGuardScreen(
                 )
             }
 
+            Row(modifier = Modifier.fillMaxWidth()) {
+                GridTile(
+                    icon = Icons.Filled.Lock,
+                    label = "Lock any screen",
+                    status = when {
+                        s.manualMode && s.locked -> "LOCKED"
+                        s.manualMode -> "ARMED"
+                        else -> "MANUAL"
+                    },
+                    statusColor = when {
+                        s.manualMode && s.locked -> AMBER
+                        s.manualMode -> GREEN
+                        else -> MUTED
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (!s.overlay) {
+                            Toast.makeText(ctx, "Enable 'Draw over other apps' first", Toast.LENGTH_SHORT).show()
+                            openOverlaySettings(ctx)
+                        } else if (ProtectionController.isManualMode()) {
+                            if (ProtectionController.isLocked()) {
+                                Toast.makeText(
+                                    ctx,
+                                    "Screen is locked. Touch and hold the red icon to unlock first",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            } else {
+                                ProtectionController.stopManualLock(ctx)
+                                onRefresh()
+                                Toast.makeText(ctx, "Manual lock stopped", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            ProtectionController.startManualLock(ctx)
+                            onRefresh()
+                            Toast.makeText(
+                                ctx,
+                                "Green lock icon appeared. Tap it to lock touches on any screen",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                )
+            }
+
             val missingRequired = !s.listener || !s.overlay || !s.postNotif
             Card(colors = CardDefaults.cardColors(containerColor = CARD), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.padding(16.dp)) {
@@ -540,7 +588,8 @@ private fun CallGuardScreen(
                             "• A WhatsApp call starts → a green lock icon appears. Touches are NOT locked yet.\n" +
                             "• Tap the green lock icon → touches are locked (icon turns red).\n" +
                             "• Touch and hold the red lock icon for about 1 second → unlock. A single tap does nothing. If PIN is ON, enter your PIN. If PIN is OFF, it unlocks directly.\n" +
-                            "• Drag the lock icon to move it anywhere on the screen. Its position is saved.\n\n" +
+                            "• Drag the lock icon to move it anywhere on the screen. Its position is saved.\n" +
+                            "• Lock any screen (no call needed): tap 'Lock any screen', then tap the green icon to lock. Touch and hold the red icon to unlock.\n\n" +
                             "Hidden gestures while locked (2-finger hold 1 second anywhere, 5 taps in the top-left corner, or Volume Down 3 times):\n" +
                             "• With PIN ON they open the PIN pad.\n" +
                             "• With PIN OFF they unlock directly.\n\n" +

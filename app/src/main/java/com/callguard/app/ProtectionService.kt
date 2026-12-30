@@ -354,8 +354,13 @@ class ProtectionService : Service(), ProtectionController.Sink {
                 text = getString(R.string.protection_test_text)
             }
             active -> {
-                title = getString(R.string.protection_title_armed)
-                text = getString(R.string.protection_armed_text)
+                if (ProtectionController.isManualActive()) {
+                    title = getString(R.string.protection_title_manual)
+                    text = getString(R.string.protection_manual_text)
+                } else {
+                    title = getString(R.string.protection_title_armed)
+                    text = getString(R.string.protection_armed_text)
+                }
             }
             else -> {
                 title = getString(R.string.protection_notification_title)
