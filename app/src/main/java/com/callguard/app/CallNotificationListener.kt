@@ -4,6 +4,8 @@ import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -25,6 +27,8 @@ class CallNotificationListener : NotificationListenerService() {
         @Volatile
         private var connected = false
 
+        private val rebindHandler = Handler(Looper.getMainLooper())
+
         /** Asks Android to re-bind the listener if it dropped and never came back. */
         fun requestRebindIfNeeded(ctx: Context) {
             if (connected) return
@@ -36,6 +40,8 @@ class CallNotificationListener : NotificationListenerService() {
                 // Ignore; the next attach will try again.
             }
         }
+
+        fun isConnected(): Boolean = connected
 
         private val NEGATIVE = Regex(
             "(?i)\\b(missed|ended|declined|rejected|canceled|cancelled|" +
@@ -133,8 +139,16 @@ class CallNotificationListener : NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         connected = false
+        Log.d(TAG, "Notification listener disconnected; scheduling reconnect")
         confirmedCallKeys.clear()
         ProtectionController.syncCallKeys(this, emptySet())
+        // Android sometimes drops the listener binding. Ask for a re-bind shortly.
+        val appCtx = applicationContext
+        rebindHandler.postDelayed({
+            if (!connected && isEnabled(appCtx)) {
+                requestRebindIfNeeded(appCtx)
+            }
+        }, 2_000L)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {

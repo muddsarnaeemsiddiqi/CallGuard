@@ -1,5 +1,6 @@
 package com.callguard.app
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,7 +11,10 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -25,7 +29,10 @@ class ProtectionService : Service(), ProtectionController.Sink {
         const val ACTION_STOP = "com.callguard.app.ACTION_STOP"
         const val ACTION_LOCK = "com.callguard.app.ACTION_LOCK"
         const val ACTION_UNLOCK = "com.callguard.app.ACTION_UNLOCK"
+        const val ACTION_RESTART = "com.callguard.app.ACTION_RESTART"
         private const val TAG = "CallGuardDetect"
+        private const val WATCHDOG_MS = 30_000L
+        private const val RESTART_REQUEST_CODE = 3
         private const val CHANNEL_ID = "callguard_protection"
         private const val FOREGROUND_ID = 1001
         private const val PERMISSION_ALERT_ID = 1002
@@ -40,6 +47,29 @@ class ProtectionService : Service(), ProtectionController.Sink {
                 // Service already stopped.
             }
         }
+
+        /** Schedules a restart of the protection service after the system kills it. */
+        fun scheduleRestart(ctx: Context) {
+            try {
+                val alarm = ctx.getSystemService(ALARM_SERVICE) as? AlarmManager ?: return
+                val intent = Intent(ctx, BootReceiver::class.java).apply {
+                    action = ACTION_RESTART
+                }
+                val pending = PendingIntent.getBroadcast(
+                    ctx,
+                    RESTART_REQUEST_CODE,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                alarm.setAndAllowWhileIdle(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime() + 3_000L,
+                    pending
+                )
+            } catch (_: Exception) {
+                // Will restart on next boot or app open.
+            }
+        }
     }
 
     private lateinit var windowManager: WindowManager
@@ -49,6 +79,15 @@ class ProtectionService : Service(), ProtectionController.Sink {
     private var iconLocked = false
     private var iconTest = false
     private var stopping = false
+    private val watchdogHandler = Handler(Looper.getMainLooper())
+    private val watchdogRunnable = object : Runnable {
+        override fun run() {
+            if (Prefs.isAutoEnabled(this@ProtectionService)) {
+                CallNotificationListener.requestRebindIfNeeded(this@ProtectionService)
+            }
+            watchdogHandler.postDelayed(this, WATCHDOG_MS)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -57,6 +96,14 @@ class ProtectionService : Service(), ProtectionController.Sink {
         createChannel()
         startForegroundCompat(buildNotification())
         ProtectionController.register(this)
+        watchdogHandler.removeCallbacks(watchdogRunnable)
+        watchdogHandler.postDelayed(watchdogRunnable, WATCHDOG_MS)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        // App swiped from recents: keep protection alive by restarting if killed.
+        if (!stopping && Prefs.isAutoEnabled(this)) scheduleRestart(this)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -84,11 +131,15 @@ class ProtectionService : Service(), ProtectionController.Sink {
     }
 
     override fun onDestroy() {
+        watchdogHandler.removeCallbacks(watchdogRunnable)
+        val wasStopping = stopping
         stopping = true
         ProtectionController.unregister(this)
         removeOverlayView()
         removeIconView()
         stopForegroundCompat()
+        // Killed by the system (not by the user): ask for a restart shortly.
+        if (!wasStopping && Prefs.isAutoEnabled(this)) scheduleRestart(this)
         super.onDestroy()
     }
 

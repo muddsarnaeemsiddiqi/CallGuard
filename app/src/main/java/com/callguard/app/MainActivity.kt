@@ -170,13 +170,16 @@ private fun openOverlaySettings(ctx: Context) {
 }
 
 private fun openBatterySettings(ctx: Context) {
-    safeStart(
-        ctx,
-        Intent(
-            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:${ctx.packageName}")
-        )
+    // Show the system "Allow in background?" dialog directly. Fall back to the list page.
+    val direct = Intent(
+        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+        Uri.parse("package:${ctx.packageName}")
     )
+    try {
+        ctx.startActivity(direct)
+    } catch (_: Exception) {
+        safeStart(ctx, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+    }
 }
 
 private fun openAccessibilitySettings(ctx: Context) {
@@ -241,6 +244,41 @@ private fun CallGuardScreen(
                 onCancel = if (s.hasPin) ({ showPinSetup = false }) else null
             )
         } else {
+            if (!s.batteryIgnored && s.autoEnabled) {
+                Card(
+                    onClick = { openBatterySettings(ctx) },
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF3A2A10)),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.WarningAmber,
+                            contentDescription = null,
+                            tint = AMBER,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Battery optimization is ON",
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                fontSize = 15.sp
+                            )
+                            Text(
+                                "Tap to allow CallGuard to run in the background. Without this, protection can stop during calls.",
+                                fontSize = 12.sp,
+                                color = Color(0xFFE2E8F0),
+                                lineHeight = 17.sp
+                            )
+                        }
+                    }
+                }
+            }
+
             Text(
                 "SETUP CHECKLIST",
                 fontSize = 12.sp,

@@ -53,6 +53,12 @@ object ProtectionController {
         CallNotificationListener.requestRebindIfNeeded(ctx.applicationContext)
     }
 
+    /** Starts the foreground service if protection is allowed. Used after boot or restart. */
+    fun ensureRunning(ctx: Context) {
+        attach(ctx)
+        if (canProtect()) ensureService(ctx.applicationContext)
+    }
+
     private fun canProtect(): Boolean {
         val ctx = appContext ?: return false
         return Prefs.isAutoEnabled(ctx)
